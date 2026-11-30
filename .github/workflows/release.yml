@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   release:
-    uses: 0x67/ci/.github/workflows/release-please.yml@8f369fc7a2dc99282afb6d68df07349dda365a9b # main on 2026-11-26
+    uses: 0x67/ci/.github/workflows/release-please.yml@f200e49ab02fa6680551d98c24841bd7d7a99159 # main on 2026-11-30
     # release-please bumps the crate manifests but not the workspace Cargo.lock
     with:
       update-lock: true
