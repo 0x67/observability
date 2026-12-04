@@ -6,6 +6,7 @@ fn keys(attributes: &[KeyValue]) -> Vec<&str> {
     attributes.iter().map(|kv| kv.key.as_str()).collect()
 }
 
+// @lat: [[tests#OTLP instance identity#UUID v4 sets version and variant]]
 #[test]
 fn uuid_v4_sets_version_and_variant() {
     for (random, want) in [
@@ -20,6 +21,7 @@ fn uuid_v4_sets_version_and_variant() {
     }
 }
 
+// @lat: [[tests#OTLP instance identity#Failed host lookup leaves host name out]]
 #[test]
 fn failed_host_lookup_leaves_host_name_out() {
     assert_eq!(
@@ -28,6 +30,7 @@ fn failed_host_lookup_leaves_host_name_out() {
     );
 }
 
+// @lat: [[tests#OTLP instance identity#Detected keys are exactly the three]]
 #[test]
 fn detected_keys_are_exactly_the_three() {
     let detected = attributes(Some("h".to_owned()));

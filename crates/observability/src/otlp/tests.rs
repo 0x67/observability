@@ -248,6 +248,7 @@ fn instance_values(resource: &opentelemetry_sdk::Resource) -> [Option<String>; 3
     ["service.instance.id", "host.name", "process.pid"].map(|key| resource_text(resource, key))
 }
 
+// @lat: [[tests#OTLP instance identity#Resource has instance attributes]]
 #[cfg(feature = "otel")]
 #[test]
 fn resource_has_instance_attributes() {
@@ -276,6 +277,7 @@ fn resource_has_instance_attributes() {
     );
 }
 
+// @lat: [[tests#OTLP instance identity#Instance attributes match across providers]]
 #[cfg(feature = "otel")]
 #[test]
 fn instance_attributes_match_across_providers() {
@@ -297,6 +299,7 @@ fn instance_attributes_match_across_providers() {
     assert_eq!(traces, metrics);
 }
 
+// @lat: [[tests#OTLP instance identity#Configured instance id wins]]
 #[cfg(feature = "otel")]
 #[test]
 fn configured_instance_id_wins() {
@@ -318,6 +321,7 @@ fn configured_instance_id_wins() {
     );
 }
 
+// @lat: [[tests#OTLP instance identity#Resource attributes env wins over detection]]
 #[cfg(feature = "otel")]
 #[test]
 fn resource_attributes_env_wins_over_detection() {
@@ -420,6 +424,32 @@ fn exporters_build_without_app_runtime() {
             panic!("{protocol:?} metric exporter: {e}");
         }
     }
+}
+
+// @lat: [[tests#OTLP instance identity#Detection off matches base resource]]
+#[cfg(feature = "otel")]
+#[test]
+fn detection_off_matches_base_resource() {
+    use std::sync::PoisonError;
+
+    use opentelemetry::KeyValue;
+
+    use super::runtime::tests::SLOT_LOCK;
+
+    let _lock = SLOT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let cfg = OtlpConfig {
+        resource: [("deployment.environment".to_owned(), "prod".to_owned())].into(),
+        detect_instance: false,
+        ..Default::default()
+    };
+
+    let resource = cfg.otel_resource("svc");
+
+    let plain = opentelemetry_sdk::Resource::builder()
+        .with_service_name("svc")
+        .with_attribute(KeyValue::new("deployment.environment", "prod"))
+        .build();
+    assert_eq!(resource, plain);
 }
 
 // @lat: [[tests#OTLP config debug output#Debug prints header names and hides values]]

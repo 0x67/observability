@@ -59,6 +59,10 @@ pub struct OtlpConfig {
     pub timeout: Duration,
     /// Used only for `https://` endpoints.
     pub tls: OtlpTls,
+    /// Adds `service.instance.id`, `host.name`, and `process.pid` to every resource.
+    /// Default `true`. Turn it off when the collector adds identity itself, or when the
+    /// host name must not leave the host.
+    pub detect_instance: bool,
 }
 
 impl Default for OtlpConfig {
@@ -70,6 +74,7 @@ impl Default for OtlpConfig {
             resource: BTreeMap::new(),
             timeout: Duration::from_secs(10),
             tls: OtlpTls::default(),
+            detect_instance: true,
         }
     }
 }
@@ -90,6 +95,7 @@ impl fmt::Debug for OtlpConfig {
             .field("resource", &self.resource)
             .field("timeout", &self.timeout)
             .field("tls", &self.tls)
+            .field("detect_instance", &self.detect_instance)
             .finish()
     }
 }
@@ -346,19 +352,24 @@ impl OtlpConfig {
         self.headers.clone().into_iter().collect()
     }
 
-    /// Resource shared by all three signal providers: the instance attributes, then the
-    /// detectors of `Resource::builder()`, `service.name`, and every configured `resource`
-    /// pair, each overriding the ones before it. One config, identical attributes on
-    /// span/metric/log.
+    /// Resource shared by all three signal providers: the instance attributes when
+    /// `detect_instance` is on, then the detectors of `Resource::builder()`, `service.name`,
+    /// and every configured `resource` pair, each overriding the ones before it. One config,
+    /// identical attributes on span/metric/log.
     pub(crate) fn otel_resource(&self, service_name: &str) -> opentelemetry_sdk::Resource {
         use opentelemetry_sdk::resource::{
             EnvResourceDetector, SdkProvidedResourceDetector, TelemetryResourceDetector,
         };
 
+        let detected = if self.detect_instance {
+            instance::instance_attributes()
+        } else {
+            &[]
+        };
         // the detector list and order are those of Resource::builder(), so
         // OTEL_RESOURCE_ATTRIBUTES still overrides a detected value
         let mut builder = opentelemetry_sdk::Resource::builder_empty()
-            .with_attributes(instance::instance_attributes().iter().cloned())
+            .with_attributes(detected.iter().cloned())
             .with_detectors(&[
                 Box::new(SdkProvidedResourceDetector),
                 Box::new(TelemetryResourceDetector),
