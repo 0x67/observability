@@ -38,6 +38,8 @@ Each sink's filter is a [[crates/observability/src/pipeline/level.rs#SinkFilter]
 
 With one dispatcher registered, the rebuild asks only the calling thread's default dispatcher. `init_pipeline` installs the global default, so `set` on any thread without a scoped dispatcher rebuilds the pipeline's interest.
 
+[[crates/observability/benches/level_filter.rs#main]] compares `SinkFilter` with a plain `EnvFilter` per sink and reaches `SinkFilter` through the `#[doc(hidden)]` module `observability::__bench`, which re-exports that one type and carries no semver promise. Two of its four sinks join their filter with a stand-in for `ExporterThreadFilter`, whose default `Interest::sometimes` makes the registry run every sink's filter on each event; with `EnvFilter`s alone each callsite caches `Interest::always` and no filter runs per event. Each row runs in child processes on the global default dispatcher, alternating, since a scoped `with_default` in one process doubled the measured cost at 8 threads. The crate README holds the latest numbers; the budget is 25 ns per sink for an enabled event on 8 threads.
+
 ## Config surface
 
 Every config type has a `Default` that builds a working pipeline with no tokio runtime, so a caller sets only the fields that differ with `..Default::default()`.

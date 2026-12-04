@@ -117,3 +117,8 @@ opentelemetry-proto = { workspace = true, features = [
   "logs",
   "metrics",
 ] }
+
+# std-only harness, like observability-core's hot_path bench, so criterion stays out of the tree
+[[bench]]
+name = "level_filter"
+harness = false
