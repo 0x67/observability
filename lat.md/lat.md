@@ -52,6 +52,14 @@ A `panic = "abort"` build never runs the guard's drop, so there the hook also ca
 
 [[crates/observability/examples/panic_abort.rs#main]] runs `init` with tracing and an OTLP log sink, logs an event inside a span, and panics on a worker thread. Built with the release profile, which sets `panic = "abort"`, it shows the abort flush end to end; an `#[ignore]` test runs the built binary against the HTTP mock collector rather than through cargo, so it never waits on cargo's build lock.
 
+## Process metrics
+
+With the `process-metrics` feature, every `MetricsGuard` refreshes the `metrics-process` series (CPU seconds, resident and virtual memory, open and max file descriptors, threads, start time) every 15 s until it drops.
+
+[[crates/observability/src/metrics/refresh.rs#RefreshThread]] runs a tick on a named plain thread at once and then every `REFRESH` (15 s), so it needs no tokio runtime and works in a Prometheus-only build. Its drop sends a stop message that ends the wait at once, then joins the thread, so the drop waits at most for a tick in progress.
+
+[[crates/observability/src/metrics/process.rs#start]] describes the series to the installed recorder once, then collects them on a thread named `observability-process-metrics`. `MetricsGuard::new` starts it after the recorder install; a failed spawn logs a `warn` and the guard runs without process metrics. The guard's drop stops the thread before it shuts the OTLP meter provider down. `metrics-process` builds with only its `metrics-rs` feature, so it records through the same `metrics` 0.24 facade as the crate's recorders.
+
 ## Config surface
 
 Every config type has a `Default` that builds a working pipeline with no tokio runtime, so a caller sets only the fields that differ with `..Default::default()`.
@@ -154,7 +162,7 @@ A span's OTel context starts when it is first entered or its headers are read, a
 
 `otel` is the grouping feature. Per-signal features layer on top of it.
 
-`otel` pulls in `opentelemetry`/`opentelemetry_sdk`/`opentelemetry-otlp`/`tracing-opentelemetry`, plus `tokio` and `reqwest` for the export runtime and `hostname` and `rand` for the instance attributes, and gates every `#[cfg(feature = "otel")]` block. `tls` (default) adds rustls with aws-lc-rs for tonic and reqwest and the OS store check; `tls-webpki-roots` adds the bundled Mozilla roots; `tls-platform-verifier` adds `rustls-platform-verifier`. `otel-traces` is a plain alias for `otel`. `otel-logs` adds the OTLP log bridge (`opentelemetry-appender-tracing`). `gzip` and `zstd` each turn on one codec for both OTLP transports (`opentelemetry-otlp`'s `*-http` and `*-tonic` features) and imply `otel`; `zstd` builds the C library through `zstd-sys`. `metrics-prom` adds the Prometheus pull exporter and `metrics-util` for its `MetricKindMask`. `metrics-otel` adds the OTLP metrics recorder, [[crates/observability/src/metrics/otel_recorder/mod.rs#OtelRecorder]] over `metrics-util`'s registry, and implies `otel`. `bunyan` adds the bunyan-format log sink. `serde` adds `Deserialize` to the config types.
+`otel` pulls in `opentelemetry`/`opentelemetry_sdk`/`opentelemetry-otlp`/`tracing-opentelemetry`, plus `tokio` and `reqwest` for the export runtime and `hostname` and `rand` for the instance attributes, and gates every `#[cfg(feature = "otel")]` block. `tls` (default) adds rustls with aws-lc-rs for tonic and reqwest and the OS store check; `tls-webpki-roots` adds the bundled Mozilla roots; `tls-platform-verifier` adds `rustls-platform-verifier`. `otel-traces` is a plain alias for `otel`. `otel-logs` adds the OTLP log bridge (`opentelemetry-appender-tracing`). `gzip` and `zstd` each turn on one codec for both OTLP transports (`opentelemetry-otlp`'s `*-http` and `*-tonic` features) and imply `otel`; `zstd` builds the C library through `zstd-sys`. `metrics-prom` adds the Prometheus pull exporter and `metrics-util` for its `MetricKindMask`. `metrics-otel` adds the OTLP metrics recorder, [[crates/observability/src/metrics/otel_recorder/mod.rs#OtelRecorder]] over `metrics-util`'s registry, and implies `otel`. `process-metrics` adds `metrics-process` for the process series ([[lat#Process metrics]]); on macOS its `libproc` dependency builds through bindgen, which needs libclang. `bunyan` adds the bunyan-format log sink. `serde` adds `Deserialize` to the config types.
 
 No feature is named `tracing` or `metrics`; those names stay reserved for the extern facade crate deps themselves, so a feature flag never shadows `tracing::` or `metrics::` path resolution.
 

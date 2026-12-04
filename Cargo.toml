@@ -70,6 +70,9 @@ metrics-exporter-prometheus = { version = "0.18.3", default-features = false, fe
 # `MetricKindMask` for the Prometheus idle timeout; tests add `debugging` for the
 # in-memory recorder
 metrics-util = { version = "0.20.4", default-features = false }
+# process CPU, memory, fd, and thread series; on macOS its libproc builds through bindgen,
+# which needs libclang
+metrics-process = { version = "2.4.3", default-features = false, features = ["metrics-rs"] }
 # shared
 thiserror = "2.0.18"
 # config files behind the `serde` feature; serde_json is test-only

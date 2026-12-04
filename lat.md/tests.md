@@ -263,6 +263,18 @@ A `metrics.exporter.prometheus` table with `bind`, `histograms = "summaries"`, a
 
 A misspelled `servce_name`, and a misspelled `max_file` inside a `rolling_file` sink, each fail with an error that names the unknown field.
 
+## Metrics refresh thread
+
+Unit tests for the thread that refreshes process metrics, under the `process-metrics` feature.
+
+### Drop stops thread within a second
+
+After the first tick, dropping a `RefreshThread` with the 15 s period returns within a second. The drop runs on another thread, so a drop that hangs fails the test instead of stalling it.
+
+### Process tick sets resident memory
+
+One process tick under a local `DebuggingRecorder` sets the gauge `process_resident_memory_bytes` above 0, which shows `metrics-process` records through the crate's `metrics` facade.
+
 ## Metrics recorder guard drop behavior
 
 `MetricsGuard` is the RAII handle for an installed metrics recorder; its `Drop` impl must flip the `observability-core` gate off so a torn-down recorder never leaves the hot path believing metrics are still live.

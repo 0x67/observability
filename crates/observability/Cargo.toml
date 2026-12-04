@@ -54,6 +54,7 @@ metrics-exporter-prometheus = { workspace = true, optional = true }
 # `MetricKindMask` for the Prometheus idle timeout, which the exporter does not re-export,
 # and the registry behind the OTLP metrics recorder.
 metrics-util = { workspace = true, optional = true, features = ["registry"] }
+metrics-process = { workspace = true, optional = true }
 tracing-bunyan-formatter = { workspace = true, optional = true }
 
 # Signal features are named to never collide with the `tracing` / `metrics` crate deps.
@@ -97,6 +98,9 @@ otel-traces = ["otel"]
 otel-logs = ["otel", "dep:opentelemetry-appender-tracing"]
 metrics-prom = ["dep:metrics-exporter-prometheus", "dep:metrics-util"]
 metrics-otel = ["otel", "dep:metrics-util"]
+# the `metrics-process` series, refreshed every 15 s while a recorder is installed. On macOS
+# the build needs libclang.
+process-metrics = ["dep:metrics-process"]
 bunyan = ["dep:tracing-bunyan-formatter"]
 serde = ["dep:serde"]
 
