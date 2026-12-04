@@ -54,7 +54,7 @@ Message counting mirrors the same shape: a plain per-thread `Cell<u64>` on the h
 
 ## Shared OTLP, three sibling exporters
 
-[[crates/observability/src/otlp/mod.rs#OtlpConfig]] is the single source of endpoint, protocol, headers, resource attrs, timeout, and TLS for every OTLP signal.
+[[crates/observability/src/otlp/mod.rs#OtlpConfig]] is the single source of endpoint, protocol, headers, resource attrs, timeout, TLS, and compression for every OTLP signal.
 
 `endpoint` is the collector base URL. HTTP export drops one trailing `/` and appends `/v1/traces`, `/v1/logs`, or `/v1/metrics`, because opentelemetry-otlp sends to a programmatic HTTP endpoint as given. gRPC uses the endpoint unchanged, since the service path is part of each gRPC method.
 
@@ -124,7 +124,7 @@ A span's OTel context starts when it is first entered or its headers are read, a
 
 `otel` is the grouping feature. Per-signal features layer on top of it.
 
-`otel` pulls in `opentelemetry`/`opentelemetry_sdk`/`opentelemetry-otlp`/`tracing-opentelemetry`, plus `tokio` and `reqwest` for the export runtime, and gates every `#[cfg(feature = "otel")]` block. `tls` (default) adds rustls with aws-lc-rs for tonic and reqwest and the OS store check; `tls-webpki-roots` adds the bundled Mozilla roots; `tls-platform-verifier` adds `rustls-platform-verifier`. `otel-traces` is a plain alias for `otel`. `otel-logs` adds the OTLP log bridge (`opentelemetry-appender-tracing`). `metrics-prom` adds the Prometheus pull exporter and `metrics-util` for its `MetricKindMask`. `metrics-otel` adds the OTLP metrics recorder, [[crates/observability/src/metrics/otel_recorder/mod.rs#OtelRecorder]] over `metrics-util`'s registry, and implies `otel`. `bunyan` adds the bunyan-format log sink. `serde` adds `Deserialize` to the config types.
+`otel` pulls in `opentelemetry`/`opentelemetry_sdk`/`opentelemetry-otlp`/`tracing-opentelemetry`, plus `tokio` and `reqwest` for the export runtime and `hostname` and `rand` for the instance attributes, and gates every `#[cfg(feature = "otel")]` block. `tls` (default) adds rustls with aws-lc-rs for tonic and reqwest and the OS store check; `tls-webpki-roots` adds the bundled Mozilla roots; `tls-platform-verifier` adds `rustls-platform-verifier`. `otel-traces` is a plain alias for `otel`. `otel-logs` adds the OTLP log bridge (`opentelemetry-appender-tracing`). `gzip` and `zstd` each turn on one codec for both OTLP transports (`opentelemetry-otlp`'s `*-http` and `*-tonic` features) and imply `otel`; `zstd` builds the C library through `zstd-sys`. `metrics-prom` adds the Prometheus pull exporter and `metrics-util` for its `MetricKindMask`. `metrics-otel` adds the OTLP metrics recorder, [[crates/observability/src/metrics/otel_recorder/mod.rs#OtelRecorder]] over `metrics-util`'s registry, and implies `otel`. `bunyan` adds the bunyan-format log sink. `serde` adds `Deserialize` to the config types.
 
 No feature is named `tracing` or `metrics`; those names stay reserved for the extern facade crate deps themselves, so a feature flag never shadows `tracing::` or `metrics::` path resolution.
 

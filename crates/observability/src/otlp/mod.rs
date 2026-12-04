@@ -38,7 +38,8 @@ pub use self::tls::{ClientCert, OtlpTls, TlsRoots};
 use crate::error::OtlpError;
 use crate::redact::REDACTED;
 
-/// Endpoint, transport, headers, resource attrs, timeout, and TLS for the OTLP collector.
+/// Endpoint, transport, headers, resource attrs, timeout, TLS, and compression for the OTLP
+/// collector.
 ///
 /// The default is HTTP/protobuf to `http://localhost:4318` with a 10 s timeout, the OTLP
 /// defaults. `Debug` prints header names with `[REDACTED]` in place of each value.
@@ -63,6 +64,9 @@ pub struct OtlpConfig {
     /// Default `true`. Turn it off when the collector adds identity itself, or when the
     /// host name must not leave the host.
     pub detect_instance: bool,
+    /// Codec for every export. `None` leaves the choice to the
+    /// `OTEL_EXPORTER_OTLP_*COMPRESSION` env vars.
+    pub compression: Option<OtlpCompression>,
 }
 
 impl Default for OtlpConfig {
@@ -75,6 +79,7 @@ impl Default for OtlpConfig {
             timeout: Duration::from_secs(10),
             tls: OtlpTls::default(),
             detect_instance: true,
+            compression: None,
         }
     }
 }
@@ -96,6 +101,7 @@ impl fmt::Debug for OtlpConfig {
             .field("timeout", &self.timeout)
             .field("tls", &self.tls)
             .field("detect_instance", &self.detect_instance)
+            .field("compression", &self.compression)
             .finish()
     }
 }
@@ -115,6 +121,32 @@ pub enum OtlpProtocol {
     Grpc,
     #[default]
     HttpProtobuf,
+}
+
+/// Codec for every OTLP export. Each needs the cargo feature of the same name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum OtlpCompression {
+    Gzip,
+    Zstd,
+}
+
+#[cfg(feature = "otel")]
+impl OtlpCompression {
+    /// The upstream codec, or `FeatureDisabled` when its cargo feature is off.
+    fn to_otlp(self) -> Result<opentelemetry_otlp::Compression, OtlpError> {
+        match self {
+            #[cfg(feature = "gzip")]
+            Self::Gzip => Ok(opentelemetry_otlp::Compression::Gzip),
+            #[cfg(not(feature = "gzip"))]
+            Self::Gzip => Err(OtlpError::FeatureDisabled { feature: "gzip" }),
+            #[cfg(feature = "zstd")]
+            Self::Zstd => Ok(opentelemetry_otlp::Compression::Zstd),
+            #[cfg(not(feature = "zstd"))]
+            Self::Zstd => Err(OtlpError::FeatureDisabled { feature: "zstd" }),
+        }
+    }
 }
 
 #[cfg(feature = "otel")]
@@ -185,7 +217,7 @@ impl OtlpConfig {
     }
 
     /// Setup shared by every gRPC exporter: endpoint, timeout, headers as metadata, TLS,
-    /// and the runtime context tonic spawns its channel worker into.
+    /// compression, and the runtime context tonic spawns its channel worker into.
     fn grpc<B, E>(
         &self,
         builder: B,
@@ -209,11 +241,16 @@ impl OtlpConfig {
             .with_timeout(self.timeout)
             .with_metadata(MetadataMap::from_headers(self.header_map()?));
         let builder = self.with_grpc_tls(builder)?;
+        // opentelemetry-otlp applies it to a channel from `platform_channel` too
+        let builder = match self.otlp_compression()? {
+            Some(compression) => builder.with_compression(compression),
+            None => builder,
+        };
         build(builder).map_err(OtlpError::build)
     }
 
     /// Setup shared by every HTTP exporter: the signal's URL under the endpoint, timeout,
-    /// headers, and a client whose requests run on `runtime`.
+    /// headers, compression, and a client whose requests run on `runtime`.
     fn http<B: WithExportConfig + WithHttpConfig>(
         &self,
         builder: B,
@@ -228,12 +265,23 @@ impl OtlpConfig {
         let client = RuntimeHttpClient::new(self.reqwest_client()?, runtime.handle().clone());
 
         // set in code, so an OTEL_EXPORTER_OTLP_PROTOCOL meant for other services is ignored
-        Ok(builder
+        let builder = builder
             .with_protocol(Protocol::HttpBinary)
             .with_http_client(client)
             .with_endpoint(self.signal_url(path))
             .with_timeout(self.timeout)
-            .with_headers(self.http_headers()))
+            .with_headers(self.http_headers());
+        // the exporter compresses the body itself, so the crate's client needs nothing more
+        Ok(match self.otlp_compression()? {
+            Some(compression) => builder.with_compression(compression),
+            None => builder,
+        })
+    }
+
+    /// The configured codec. `None` passes nothing to the builder, which then reads the
+    /// `OTEL_EXPORTER_OTLP_*COMPRESSION` env vars.
+    fn otlp_compression(&self) -> Result<Option<opentelemetry_otlp::Compression>, OtlpError> {
+        self.compression.map(OtlpCompression::to_otlp).transpose()
     }
 
     /// Rejects a user name or password in `endpoint`. Every exporter setup runs this first,
