@@ -44,6 +44,7 @@ fn raised_level_still_drops_exporter_threads() {
             ..Default::default()
         }),
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     };
 
     let guard = init_pipeline(cfg).expect("pipeline installs");

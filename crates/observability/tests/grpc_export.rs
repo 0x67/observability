@@ -32,6 +32,7 @@ fn grpc_export_without_app_runtime_sends_headers_as_metadata() {
         }),
         logging: None,
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     };
 
     let guard = init_pipeline(cfg).expect("pipeline installs");

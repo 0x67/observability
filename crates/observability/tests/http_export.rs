@@ -26,6 +26,7 @@ fn http_export_sends_configured_headers() {
         }),
         logging: None,
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     };
 
     let guard = init_pipeline(cfg).expect("pipeline installs");

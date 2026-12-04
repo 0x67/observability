@@ -49,7 +49,7 @@ type OtelMeterProvider = ();
 /// the meter provider so its final export batch flushes before the process exits.
 #[must_use = "dropping the guard turns the metrics gate off; keep it alive for the process lifetime"]
 pub struct MetricsGuard {
-    // read only by `shutdown_otel` under `metrics-otel`; unit type otherwise.
+    // read only by `shutdown_otel` and `otlp_provider` under `metrics-otel`; unit type otherwise.
     #[allow(dead_code)]
     otel: OtelMeterProvider,
 }
@@ -77,6 +77,12 @@ impl MetricsGuard {
 
     #[cfg(not(feature = "metrics-otel"))]
     fn shutdown_otel(&self) {}
+
+    /// The OTLP meter provider; `None` for the Prometheus backend.
+    #[cfg(feature = "metrics-otel")]
+    pub(crate) fn otlp_provider(&self) -> Option<&SdkMeterProvider> {
+        self.otel.as_ref().map(|otel| &otel.provider)
+    }
 }
 
 impl Drop for MetricsGuard {

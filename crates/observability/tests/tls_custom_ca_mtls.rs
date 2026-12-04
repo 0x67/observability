@@ -41,6 +41,7 @@ fn custom_ca_and_client_cert_export_on_both_transports() {
         otlp: Some(otlp(OtlpProtocol::Grpc, grpc_endpoint, pki.otlp_tls())),
         logging: None,
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     })
     .expect("pipeline installs");
     let metrics = init_metrics(

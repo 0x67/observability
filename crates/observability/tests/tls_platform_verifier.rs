@@ -45,6 +45,7 @@ fn platform_verifier_with_extra_root_exports_on_both_transports() {
         otlp: Some(otlp(OtlpProtocol::Grpc, grpc_endpoint, platform())),
         logging: None,
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     })
     .expect("pipeline installs");
     let metrics = init_metrics(

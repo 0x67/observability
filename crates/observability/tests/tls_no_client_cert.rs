@@ -45,6 +45,7 @@ fn export_without_client_cert_is_rejected() {
         otlp: Some(otlp(OtlpProtocol::Grpc, grpc_endpoint, without_cert())),
         logging: None,
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     })
     .expect("pipeline installs");
     let metrics = init_metrics(

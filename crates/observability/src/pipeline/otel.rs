@@ -16,6 +16,7 @@ use super::{
     dropped::DropCounters,
     filter::ExporterThreadFilter,
     level::Levels,
+    panic::Providers,
 };
 #[cfg(feature = "otel-logs")]
 use crate::config::ExportBatch;
@@ -54,13 +55,14 @@ impl OtelProviders {
 }
 
 /// Push the OTel span layer and the OTLP log bridge onto `layers`, with a filter from
-/// `levels` each, and return the providers behind them. `None` when the config asks for no
-/// OTLP signal.
+/// `levels` each, put a clone of each provider in `flush` for the panic hook, and return the
+/// providers. `None` when the config asks for no OTLP signal.
 pub(super) fn otel_layers(
     cfg: &PipelineConfig,
     layers: &mut Vec<BoxedLayer>,
     dropped: &DropCounters,
     levels: &mut Levels,
+    flush: &mut Providers,
 ) -> Result<Option<OtelProviders>, PipelineError> {
     // the level and batch of the one OTLP log sink; `build_layers` rejected a second one
     let otlp_log = cfg.logging.as_ref().and_then(|logging| {
@@ -108,6 +110,7 @@ pub(super) fn otel_layers(
             })?;
             let level = tracing.level.as_deref().unwrap_or(&cfg.level);
             layers.push(trace_layer(&provider, levels.sink_filter(level)));
+            flush.tracer = Some(provider.clone());
             Some(provider)
         }
         None => None,
@@ -123,6 +126,7 @@ pub(super) fn otel_layers(
                 }
             })?;
             layers.push(log_bridge_layer(&provider, levels.sink_filter(level)));
+            flush.logger = Some(provider.clone());
             Some(provider)
         }
         None => None,

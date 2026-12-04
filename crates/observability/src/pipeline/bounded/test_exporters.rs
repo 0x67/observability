@@ -16,7 +16,7 @@ use opentelemetry_sdk::{
 
 /// What an exporter's first export does; every later export succeeds.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum FirstExport {
+pub(in crate::pipeline) enum FirstExport {
     Succeed,
     /// Waits while the test holds [`Probe::close_gate`].
     WaitForGate,
@@ -25,22 +25,22 @@ pub(super) enum FirstExport {
 
 /// The test's view of an exporter: items in successful exports and the last resource set.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Probe {
+pub(in crate::pipeline) struct Probe {
     gate: Arc<RwLock<()>>,
     exported: Arc<AtomicUsize>,
     resource: Arc<Mutex<Option<Resource>>>,
 }
 
 impl Probe {
-    pub(super) fn close_gate(&self) -> RwLockWriteGuard<'_, ()> {
+    pub(in crate::pipeline) fn close_gate(&self) -> RwLockWriteGuard<'_, ()> {
         self.gate.write().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn exported(&self) -> usize {
+    pub(in crate::pipeline) fn exported(&self) -> usize {
         self.exported.load(Ordering::Relaxed)
     }
 
-    pub(super) fn resource(&self) -> Option<Resource> {
+    pub(in crate::pipeline) fn resource(&self) -> Option<Resource> {
         self.resource
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -70,14 +70,14 @@ impl Probe {
 }
 
 #[derive(Debug)]
-pub(super) struct TestSpanExporter {
+pub(in crate::pipeline) struct TestSpanExporter {
     first: FirstExport,
     calls: AtomicUsize,
     probe: Probe,
 }
 
 impl TestSpanExporter {
-    pub(super) fn new(first: FirstExport, probe: &Probe) -> Self {
+    pub(in crate::pipeline) fn new(first: FirstExport, probe: &Probe) -> Self {
         Self {
             first,
             calls: AtomicUsize::new(0),
@@ -98,7 +98,7 @@ impl SpanExporter for TestSpanExporter {
 
 #[cfg(feature = "otel-logs")]
 #[derive(Debug)]
-pub(super) struct TestLogExporter {
+pub(in crate::pipeline) struct TestLogExporter {
     first: FirstExport,
     calls: AtomicUsize,
     probe: Probe,
@@ -106,7 +106,7 @@ pub(super) struct TestLogExporter {
 
 #[cfg(feature = "otel-logs")]
 impl TestLogExporter {
-    pub(super) fn new(first: FirstExport, probe: &Probe) -> Self {
+    pub(in crate::pipeline) fn new(first: FirstExport, probe: &Probe) -> Self {
         Self {
             first,
             calls: AtomicUsize::new(0),

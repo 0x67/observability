@@ -243,7 +243,7 @@ With the `serde` feature, the whole config reads from a file. These tests parse 
 
 ### Config file parses into expected values
 
-A JSON document with a gRPC `otlp` table (`timeout_ms` 2500, one header, one resource attribute, `detect_instance` false) and a stdout plus a rolling-file sink parses into those values.
+A JSON document with a gRPC `otlp` table (`timeout_ms` 2500, one header, one resource attribute, `detect_instance` false), `panic_hook` false, and a stdout plus a rolling-file sink parses into those values.
 
 Omitted fields come from each type's `Default`: level `info`, `Rotation::Daily`, and no metrics. The rolling sink keeps `max_files` 3 and `LogFormat::Pretty`.
 
@@ -430,6 +430,44 @@ With three cells at `info`, `set("debug")` leaves every cell at `debug`.
 ### Reset restores each init directive
 
 Cells built at `info` and `warn` read `trace` after `set("trace")`, and `info` and `warn` again after `reset()`.
+
+## Panic hook
+
+Unit tests for the panic hook and its flush. The hook is process-wide, so the tests install it once over a hook that notes each panic, and each test counts only its own thread's panics.
+
+The thread that captures panic events holds the pipeline test dispatch lock while its dispatcher is set, for the reason [[tests#Level handle]] gives.
+
+### Panic payload becomes error event
+
+A caught panic with a `&str`, a `String`, and a `u32` payload, and one on an unnamed thread, each give one `error` event with target `panic`.
+
+The fields hold the message or `Box<dyn Any>`, this file, the line and column the earlier hook saw, and the thread name or `<unnamed>`.
+
+### Earlier hook runs after event
+
+Two panics on one thread give, in order, the event, the earlier hook, the event, and the earlier hook.
+
+### Flush exports queued records and writer lines
+
+A span and a log record queued behind an hour-long batch delay, plus a line still being written: after `flush`, each test exporter reports one item and the output holds the line.
+
+The test keeps its own provider clones, so only `force_flush` can export.
+
+### Flush waits at most the timeout
+
+With the span exporter blocked at its gate and a 50 ms timeout, `flush` returns in under 500 ms while the export still waits, and the 100 ms line write has finished.
+
+### Flush skips while targets are locked
+
+With the targets' lock held on the calling thread, `flush` returns, and the writer is still a target afterwards.
+
+### Export and writer threads skip flush
+
+`on_export_or_writer_thread` is true on threads named `observability-otlp` and `OpenTelemetry.Traces.BatchProcessor` (with `otel`) and `tracing-appender`, and false on `app`.
+
+### Flush after take returns at once
+
+After `take`, `flush` returns in under 50 ms although the taken writer still has a 100 ms line write in progress.
 
 ## Level handle in an installed pipeline
 

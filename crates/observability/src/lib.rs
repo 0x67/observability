@@ -90,5 +90,11 @@ pub fn init(cfg: ObsConfig) -> Result<ObsGuard, PipelineError> {
         None => None,
     };
 
+    // the panic hook flushes the meter provider too, which only exists from here on
+    #[cfg(feature = "metrics-otel")]
+    if let Some(meter) = metrics.as_ref().and_then(MetricsGuard::otlp_provider) {
+        pipeline.flush_targets().set_meter(meter.clone());
+    }
+
     Ok(ObsGuard { metrics, pipeline })
 }

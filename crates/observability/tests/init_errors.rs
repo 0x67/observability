@@ -13,6 +13,7 @@ fn config() -> PipelineConfig {
         otlp: None,
         logging: None,
         tracing: None,
+        panic_hook: true,
     }
 }
 

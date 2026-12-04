@@ -40,6 +40,7 @@ fn one_endpoint_sends_each_signal_to_its_path() {
                 ..Default::default()
             }),
             tracing: Some(TracingConfig::default()),
+            panic_hook: true,
         },
         metrics: Some(MetricsConfig {
             exporter: MetricsExporter::Otlp,
