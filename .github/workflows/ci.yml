@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rust:
-    uses: 0x67/ci/.github/workflows/rust-ci.yml@f200e49ab02fa6680551d98c24841bd7d7a99159 # main on 2026-11-30
+    uses: 0x67/ci/.github/workflows/rust-ci.yml@77bb3ff2583d0024dc366618837e5fc2c4c19542 # main on 2026-12-03
     with:
       workspace-args: --all-features
 
