@@ -204,24 +204,137 @@ fn exporter_follows_configured_protocol_over_env() {
             "http://127.0.0.1:4317",
         ),
     ] {
-        let previous = std::env::var_os(var);
-        // SAFETY: SLOT_LOCK serializes this with every exporter build in the otlp tests, and
-        // nextest runs each test in its own process, so no other thread reads the environment.
-        unsafe { std::env::set_var(var, value) };
+        let built = with_env(var, value, || {
+            exporter_config(protocol, endpoint).span_exporter(&runtime)
+        });
 
-        let built = exporter_config(protocol, endpoint).span_exporter(&runtime);
-
-        // SAFETY: SLOT_LOCK is still held; put back what the test process started with.
-        unsafe {
-            match previous {
-                Some(previous) => std::env::set_var(var, previous),
-                None => std::env::remove_var(var),
-            }
-        }
         if let Err(e) = built {
             panic!("{var}={value} with {protocol:?}: {e}");
         }
     }
+}
+
+/// Runs `f` with `var` set to `value`, then puts back what the test process started with.
+/// The caller holds `SLOT_LOCK`.
+#[cfg(feature = "otel")]
+fn with_env<T>(var: &str, value: &str, f: impl FnOnce() -> T) -> T {
+    let previous = std::env::var_os(var);
+    // SAFETY: the caller's SLOT_LOCK serializes this with every exporter build in the otlp
+    // tests, and nextest runs each test in its own process, so no other thread reads the
+    // environment.
+    unsafe { std::env::set_var(var, value) };
+
+    let out = f();
+
+    // SAFETY: the caller still holds SLOT_LOCK.
+    unsafe {
+        match previous {
+            Some(previous) => std::env::set_var(var, previous),
+            None => std::env::remove_var(var),
+        }
+    }
+    out
+}
+
+#[cfg(feature = "otel")]
+fn resource_text(resource: &opentelemetry_sdk::Resource, key: &'static str) -> Option<String> {
+    resource
+        .get(&opentelemetry::Key::from_static_str(key))
+        .map(|value| value.to_string())
+}
+
+#[cfg(feature = "otel")]
+fn instance_values(resource: &opentelemetry_sdk::Resource) -> [Option<String>; 3] {
+    ["service.instance.id", "host.name", "process.pid"].map(|key| resource_text(resource, key))
+}
+
+#[cfg(feature = "otel")]
+#[test]
+fn resource_has_instance_attributes() {
+    use std::sync::PoisonError;
+
+    use opentelemetry::{Key, Value};
+
+    use super::runtime::tests::SLOT_LOCK;
+
+    let _lock = SLOT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+
+    let resource = OtlpConfig::default().otel_resource("svc");
+
+    let id = resource_text(&resource, "service.instance.id").unwrap_or_default();
+    let groups: Vec<usize> = id.split('-').map(str::len).collect();
+    assert_eq!(groups, [8, 4, 4, 4, 12], "{id}");
+    assert_eq!(id.chars().nth(14), Some('4'), "version digit: {id}");
+    assert!(
+        id.chars().nth(19).is_some_and(|c| "89ab".contains(c)),
+        "variant digit: {id}"
+    );
+    assert!(resource_text(&resource, "host.name").is_some_and(|host| !host.is_empty()));
+    assert_eq!(
+        resource.get(&Key::from_static_str("process.pid")),
+        Some(Value::I64(i64::from(std::process::id())))
+    );
+}
+
+#[cfg(feature = "otel")]
+#[test]
+fn instance_attributes_match_across_providers() {
+    use std::sync::PoisonError;
+
+    use super::runtime::tests::SLOT_LOCK;
+
+    let _lock = SLOT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let metrics = OtlpConfig {
+        protocol: OtlpProtocol::Grpc,
+        resource: [("deployment.environment".to_owned(), "prod".to_owned())].into(),
+        ..Default::default()
+    };
+
+    let traces = instance_values(&OtlpConfig::default().otel_resource("traces"));
+    let metrics = instance_values(&metrics.otel_resource("metrics"));
+
+    assert!(traces.iter().all(Option::is_some), "{traces:?}");
+    assert_eq!(traces, metrics);
+}
+
+#[cfg(feature = "otel")]
+#[test]
+fn configured_instance_id_wins() {
+    use std::sync::PoisonError;
+
+    use super::runtime::tests::SLOT_LOCK;
+
+    let _lock = SLOT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let cfg = OtlpConfig {
+        resource: [("service.instance.id".to_owned(), "x".to_owned())].into(),
+        ..Default::default()
+    };
+
+    let resource = cfg.otel_resource("svc");
+
+    assert_eq!(
+        resource_text(&resource, "service.instance.id").as_deref(),
+        Some("x")
+    );
+}
+
+#[cfg(feature = "otel")]
+#[test]
+fn resource_attributes_env_wins_over_detection() {
+    use std::sync::PoisonError;
+
+    use super::runtime::tests::SLOT_LOCK;
+
+    let _lock = SLOT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+
+    let resource = with_env("OTEL_RESOURCE_ATTRIBUTES", "host.name=from-env", || {
+        OtlpConfig::default().otel_resource("svc")
+    });
+
+    assert_eq!(
+        resource_text(&resource, "host.name").as_deref(),
+        Some("from-env")
+    );
 }
 
 // needs an OS certificate store with at least one root, as on every CI image
