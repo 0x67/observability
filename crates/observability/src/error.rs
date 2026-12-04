@@ -30,6 +30,28 @@ pub enum PipelineError {
     DuplicateOtlpLogSink,
 }
 
+/// Why [`LevelHandle::set`](crate::LevelHandle::set) rejected its input. The parse error
+/// is boxed, so no `tracing_subscriber` type appears in this crate's public API.
+#[derive(Debug, Error)]
+#[error("invalid filter directives {directives:?}")]
+pub struct LevelError {
+    directives: String,
+    #[source]
+    source: Box<dyn std::error::Error + Send + Sync + 'static>,
+}
+
+impl LevelError {
+    pub(crate) fn new(
+        directives: &str,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            directives: directives.to_owned(),
+            source: Box::new(source),
+        }
+    }
+}
+
 /// Why [`crate::propagation::set_parent_from_headers`] could not set a span's parent.
 #[cfg(feature = "otel")]
 #[derive(Debug, Error)]

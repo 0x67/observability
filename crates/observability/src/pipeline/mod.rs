@@ -15,6 +15,7 @@ use self::otel::otel_layers;
 use self::sinks::bunyan_storage_layer;
 use self::{
     dropped::DropCounters,
+    level::Levels,
     sinks::{log_layer, rolling_appender},
     writer::sink_writer,
 };
@@ -28,6 +29,7 @@ mod bounded;
 mod dropped;
 mod filter;
 mod guard;
+mod level;
 #[cfg(feature = "otel")]
 mod otel;
 mod sinks;
@@ -35,6 +37,7 @@ mod writer;
 
 pub use dropped::Dropped;
 pub use guard::PipelineGuard;
+pub use level::{LevelHandle, SinkFilter};
 
 type BoxedLayer = Box<dyn Layer<Registry> + Send + Sync>;
 
@@ -82,10 +85,11 @@ fn build_layers(cfg: &PipelineConfig) -> Result<(Vec<BoxedLayer>, PipelineGuard)
     let mut layers: Vec<BoxedLayer> = Vec::new();
     let mut workers = Vec::new();
     let dropped = DropCounters::default();
+    let mut levels = Levels::default();
 
     // bunyan needs one JsonStorageLayer in the registry, added once ahead of any bunyan sink.
     #[cfg(feature = "bunyan")]
-    layers.extend(bunyan_storage_layer(sinks, &cfg.level));
+    layers.extend(bunyan_storage_layer(sinks, &cfg.level, &mut levels));
 
     for sink in sinks {
         let (writer, worker) = match &sink.kind {
@@ -104,18 +108,20 @@ fn build_layers(cfg: &PipelineConfig) -> Result<(Vec<BoxedLayer>, PipelineGuard)
             LogSinkKind::Otlp => continue,
         };
         let level = sink.level.as_deref().unwrap_or(&cfg.level);
-        layers.push(log_layer(&sink.format, &cfg.service_name, writer, level)?);
+        let filter = levels.sink_filter(level);
+        layers.push(log_layer(&sink.format, &cfg.service_name, writer, filter)?);
         workers.push(worker);
     }
 
     #[cfg(feature = "otel")]
-    let otel = otel_layers(cfg, &mut layers, &dropped)?;
+    let otel = otel_layers(cfg, &mut layers, &dropped, &mut levels)?;
     #[cfg(not(feature = "otel"))]
     reject_otlp_signals(cfg, sinks)?;
 
     let guard = PipelineGuard {
         _workers: workers,
         dropped,
+        levels: levels.into_handle(),
         #[cfg(feature = "otel")]
         otel,
     };

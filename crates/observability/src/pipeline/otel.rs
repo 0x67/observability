@@ -6,15 +6,16 @@ use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 #[cfg(feature = "otel-logs")]
 use opentelemetry_sdk::logs::{BatchLogProcessor, SdkLoggerProvider};
 use opentelemetry_sdk::trace::{BatchSpanProcessor, Sampler, SdkTracerProvider};
-use tracing_subscriber::Layer;
+use tracing_subscriber::{Layer, filter::FilterExt};
 
 #[cfg(feature = "otel-logs")]
 use super::bounded::{BoundedLogProcessor, bounded_log_chain};
 use super::{
-    BoxedLayer,
+    BoxedLayer, SinkFilter,
     bounded::{BoundedSpanProcessor, bounded_span_chain},
     dropped::DropCounters,
-    filter::otlp_filter,
+    filter::ExporterThreadFilter,
+    level::Levels,
 };
 #[cfg(feature = "otel-logs")]
 use crate::config::ExportBatch;
@@ -52,12 +53,14 @@ impl OtelProviders {
     }
 }
 
-/// Push the OTel span layer and the OTLP log bridge onto `layers`, and return the providers
-/// behind them. `None` when the config asks for no OTLP signal.
+/// Push the OTel span layer and the OTLP log bridge onto `layers`, with a filter from
+/// `levels` each, and return the providers behind them. `None` when the config asks for no
+/// OTLP signal.
 pub(super) fn otel_layers(
     cfg: &PipelineConfig,
     layers: &mut Vec<BoxedLayer>,
     dropped: &DropCounters,
+    levels: &mut Levels,
 ) -> Result<Option<OtelProviders>, PipelineError> {
     // the level and batch of the one OTLP log sink; `build_layers` rejected a second one
     let otlp_log = cfg.logging.as_ref().and_then(|logging| {
@@ -104,7 +107,7 @@ pub(super) fn otel_layers(
                 }
             })?;
             let level = tracing.level.as_deref().unwrap_or(&cfg.level);
-            layers.push(trace_layer(&provider, level));
+            layers.push(trace_layer(&provider, levels.sink_filter(level)));
             Some(provider)
         }
         None => None,
@@ -119,7 +122,7 @@ pub(super) fn otel_layers(
                     source,
                 }
             })?;
-            layers.push(log_bridge_layer(&provider, level));
+            layers.push(log_bridge_layer(&provider, levels.sink_filter(level)));
             Some(provider)
         }
         None => None,
@@ -133,20 +136,20 @@ pub(super) fn otel_layers(
     }))
 }
 
-/// The OTel span layer, filtered by `level` and with exporter threads dropped.
-fn trace_layer(provider: &SdkTracerProvider, level: &str) -> BoxedLayer {
+/// The OTel span layer, filtered by `filter` and with exporter threads dropped.
+fn trace_layer(provider: &SdkTracerProvider, filter: SinkFilter) -> BoxedLayer {
     let tracer = provider.tracer("observability");
     tracing_opentelemetry::layer()
         .with_tracer(tracer)
-        .with_filter(otlp_filter(level))
+        .with_filter(filter.and(ExporterThreadFilter))
         .boxed()
 }
 
-/// The OTLP log bridge, filtered by `level` and with exporter threads dropped.
+/// The OTLP log bridge, filtered by `filter` and with exporter threads dropped.
 #[cfg(feature = "otel-logs")]
-fn log_bridge_layer(provider: &SdkLoggerProvider, level: &str) -> BoxedLayer {
+fn log_bridge_layer(provider: &SdkLoggerProvider, filter: SinkFilter) -> BoxedLayer {
     OpenTelemetryTracingBridge::new(provider)
-        .with_filter(otlp_filter(level))
+        .with_filter(filter.and(ExporterThreadFilter))
         .boxed()
 }
 

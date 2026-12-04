@@ -18,6 +18,9 @@ observability-core = { path = "../observability-core" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-appender = { workspace = true }
+# the runtime level handle: one swappable filter per sink, and the interest cache rebuild.
+arc-swap = { workspace = true }
+tracing-core = { workspace = true }
 metrics = { workspace = true }
 thiserror = { workspace = true }
 # `serde`: Deserialize for every config type, so a service reads its config from a file.

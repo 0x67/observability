@@ -6,7 +6,7 @@ lat:
 
 Behavioral test specifications for the hot-path gate, sampler, counters, histogram merge, and slot retirement in `observability-core`.
 
-In `observability` they cover the config defaults and file format, tracing level and sampling, trace context propagation, the writer sink queue, drop counters, and bounded export queues, the Prometheus recorder, the OTLP metrics recorder, the metrics recorder guard, OTLP instance identity, OTLP compression, the OTLP config debug output, exporter debug log, OTLP endpoint credentials and scheme, the OTLP layer filters, the init contract, init end to end, the rolling file sink, OTLP headers, OTLP signal paths, export retry, TLS export, guard drop, and the README compatibility table.
+In `observability` they cover the config defaults and file format, tracing level and sampling, trace context propagation, the writer sink queue, drop counters, and bounded export queues, the Prometheus recorder, the OTLP metrics recorder, the metrics recorder guard, OTLP instance identity, OTLP compression, the OTLP config debug output, exporter debug log, OTLP endpoint credentials and scheme, the level handle, the OTLP layer filters, the init contract, init end to end, the rolling file sink, OTLP headers, OTLP signal paths, export retry, TLS export, guard drop, and the README compatibility table.
 
 ## Runtime gate
 
@@ -405,6 +405,32 @@ Exporter setup accepts only `http://` and `https://` endpoints and pins the tran
 
 An HTTP exporter builds with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc` set, and a gRPC exporter builds with `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` set. Each variable is restored after its build.
 
+## Level handle
+
+`LevelHandle` changes every sink's filter cell at runtime and restores each one's init directives. These unit tests read each cell through `load().to_string()`.
+
+A test whose `set` or `reset` rebuilds the callsite interest cache holds the pipeline test dispatch lock, as does every unit test that holds a dispatcher of its own. While only one dispatcher is registered, tracing-core rebuilds against the calling thread's default alone, which can turn off the callsites a parallel test needs.
+
+### Level handle is Send Sync and static
+
+`LevelHandle` satisfies `Clone + Send + Sync + 'static`, so an admin endpoint or another thread can keep a clone.
+
+### Handle clone controls same cells
+
+`set("debug")` called on a clone changes the cell that the original handle reads to `debug`.
+
+### Set stores directives in every cell
+
+With three cells at `info`, `set("debug")` leaves every cell at `debug`.
+
+### Invalid directives leave cells unchanged
+
+`set("app=notalevel")` returns a `LevelError` whose `Display` quotes `"app=notalevel"`, and the cells keep `info` and `warn`.
+
+### Reset restores each init directive
+
+Cells built at `info` and `warn` read `trace` after `set("trace")`, and `info` and `warn` again after `reset()`.
+
 ## OTLP layer filters
 
 The OTel span layer, the OTLP log bridge, and the bunyan span storage each carry a filter, so the global max level stays at the configured level and exporter threads produce no OTLP telemetry.
@@ -419,7 +445,7 @@ With an OTLP log sink at `info`, a `warn!` with target `tonic::transport` from t
 
 ### Exporter thread filter drops only exporter thread events
 
-A capture layer behind `otlp_filter("info")` records a `tonic::transport` warning from the test thread and from a thread named `app-worker`, and nothing from the four exporter threads.
+A capture layer behind a `SinkFilter` at `info` joined with `ExporterThreadFilter` records a `tonic::transport` warning from the test thread and from a thread named `app-worker`, and nothing from the four exporter threads.
 
 The exporter threads are `observability-otlp`, `OpenTelemetry.Traces.BatchProcessor`, `OpenTelemetry.Logs.BatchProcessor`, and `OpenTelemetry.Metrics.PeriodicReader`.
 
