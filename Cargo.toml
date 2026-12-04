@@ -50,6 +50,9 @@ tonic = { version = "0.14.6", default-features = false, features = ["channel"] }
 opentelemetry-proto = { version = "0.33.1", default-features = false }
 # test-only: certificates generated at test time, so no key or expiring PEM is committed
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+# test-only: the compression tests gunzip an HTTP export body and decode its protobuf
+flate2 = "1.1.9"
+prost = "0.14.4"
 opentelemetry-appender-tracing = "0.33.1"
 # instance identity on the OTLP resource: `host.name`, and the random bits of
 # `service.instance.id` (rand 0.9 is already in the tree through opentelemetry_sdk)

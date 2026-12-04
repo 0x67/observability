@@ -51,12 +51,19 @@ pub fn start(tls: Option<Arc<ServerConfig>>, failures: usize) -> (String, HttpCo
 }
 
 impl HttpCollector {
-    /// Every request so far (request line, headers, and body) as lossy UTF-8, rejected ones
-    /// included. Protobuf payloads keep span names, log bodies, and metric names as plain
-    /// UTF-8 runs.
+    /// Every request so far (request line, headers, and body) as raw bytes, rejected ones
+    /// included.
+    pub fn received_bytes(&self) -> Vec<u8> {
+        self.received
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// [`Self::received_bytes`] as lossy UTF-8. Uncompressed protobuf payloads keep span
+    /// names, log bodies, and metric names as plain UTF-8 runs.
     pub fn received_text(&self) -> String {
-        let received = self.received.lock().unwrap_or_else(PoisonError::into_inner);
-        String::from_utf8_lossy(&received).into_owned()
+        String::from_utf8_lossy(&self.received_bytes()).into_owned()
     }
 }
 

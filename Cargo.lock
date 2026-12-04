@@ -1167,6 +1167,7 @@ name = "observability"
 version = "0.4.0"
 dependencies = [
  "async-trait",
+ "flate2",
  "hostname",
  "http",
  "metrics",
@@ -1179,6 +1180,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry-proto",
  "opentelemetry_sdk",
+ "prost",
  "rand 0.9.5",
  "rcgen",
  "reqwest",

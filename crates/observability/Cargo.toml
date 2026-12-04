@@ -99,6 +99,8 @@ serde = ["dep:serde"]
 
 [dev-dependencies]
 rcgen = { workspace = true }
+flate2 = { workspace = true }
+prost = { workspace = true }
 serde_json = { workspace = true }
 # examples/quickstart.rs runs under `#[tokio::main]`
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

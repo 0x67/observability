@@ -6,7 +6,7 @@ lat:
 
 Behavioral test specifications for the hot-path gate, sampler, counters, histogram merge, and slot retirement in `observability-core`.
 
-In `observability` they cover the config defaults and file format, tracing level and sampling, trace context propagation, the writer sink queue, drop counters, and bounded export queues, the Prometheus recorder, the OTLP metrics recorder, the metrics recorder guard, OTLP instance identity, the OTLP config debug output, exporter debug log, OTLP endpoint credentials and scheme, the OTLP layer filters, the init contract, init end to end, the rolling file sink, OTLP headers, OTLP signal paths, export retry, TLS export, guard drop, and the README compatibility table.
+In `observability` they cover the config defaults and file format, tracing level and sampling, trace context propagation, the writer sink queue, drop counters, and bounded export queues, the Prometheus recorder, the OTLP metrics recorder, the metrics recorder guard, OTLP instance identity, OTLP compression, the OTLP config debug output, exporter debug log, OTLP endpoint credentials and scheme, the OTLP layer filters, the init contract, init end to end, the rolling file sink, OTLP headers, OTLP signal paths, export retry, TLS export, guard drop, and the README compatibility table.
 
 ## Runtime gate
 
@@ -332,6 +332,34 @@ With `OTEL_RESOURCE_ATTRIBUTES=host.name=from-env`, the resource holds `from-env
 ### Detection off matches base resource
 
 With `detect_instance = false`, `otel_resource` equals `Resource::builder()` plus the service name and the configured pair.
+
+## OTLP compression
+
+`OtlpConfig::compression` compresses every export with gzip or zstd on both transports, and the env vars still apply when it is unset. These tests run under the codec's feature, with the collectors from `tests/support/`.
+
+### Compression without codec feature fails
+
+With default features, `compression` set to gzip or zstd fails `span_exporter` on both gRPC and HTTP with `OtlpError::FeatureDisabled` naming the codec. Each row compiles only while its codec feature is off.
+
+### Gzip body decodes to the span
+
+An HTTP span export with gzip has `content-encoding: gzip`, and its body gunzips with `flate2` and decodes with `prost` as an `ExportTraceServiceRequest` holding exactly the span `compressed-span`.
+
+### Zstd body starts with frame magic
+
+An HTTP span export with zstd has `content-encoding: zstd`, and its body starts with the zstd frame magic `28 B5 2F FD`.
+
+### Gzip export sets grpc encoding
+
+A gRPC span export with gzip reaches the collector with `grpc-encoding: gzip` in its metadata and the span `compressed-span` in the decoded request.
+
+### Zstd export sets grpc encoding
+
+A gRPC span export with zstd reaches the collector with `grpc-encoding: zstd` in its metadata and the span `compressed-span` in the decoded request.
+
+### Env codec applies when config unset
+
+With `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` set and `compression` left `None`, an HTTP span export arrives with `content-encoding: gzip`.
 
 ## OTLP config debug output
 

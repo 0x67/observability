@@ -38,6 +38,7 @@ fn https_without_tls_feature_returns_feature_disabled() {
     }
 }
 
+// @lat: [[tests#OTLP compression#Compression without codec feature fails]]
 #[cfg(all(feature = "otel", any(not(feature = "gzip"), not(feature = "zstd"))))]
 #[test]
 fn compression_without_codec_feature_fails() {

@@ -86,6 +86,12 @@ Every OTLP resource carries `service.instance.id`, `host.name`, and `process.pid
 
 The detected values merge first, so `OTEL_RESOURCE_ATTRIBUTES` and then `OtlpConfig::resource` replace any of them. `OtlpConfig::detect_instance` (default `true`) turns detection off, and the resource then equals the plain `Resource::builder()` result plus `service.name` and the configured pairs.
 
+## OTLP compression
+
+`OtlpConfig::compression` picks gzip or zstd for every OTLP export on both transports; each codec needs the cargo feature of the same name.
+
+[[crates/observability/src/otlp/mod.rs#OtlpCompression]] maps to opentelemetry-otlp's `Compression`. A codec whose feature is off returns `OtlpError::FeatureDisabled` at exporter setup, so a config that asks for compression never runs uncompressed. The gRPC and HTTP setups call `with_compression` only when the field is set. HTTP export compresses the body itself, so the crate's reqwest client needs no change, and opentelemetry-otlp applies the codec to the `tls-platform-verifier` channel as well. With the field unset, nothing reaches the builder, and opentelemetry-otlp reads the per-signal `OTEL_EXPORTER_OTLP_*_COMPRESSION` variable, then `OTEL_EXPORTER_OTLP_COMPRESSION`; it skips an env codec whose feature is off with a warning.
+
 ## Redaction
 
 The crate redacts only its own config: `OtlpConfig`'s `Debug` hides header values, and init rejects an endpoint with credentials. Application values are left to secret types in the app and to an OTel Collector.
