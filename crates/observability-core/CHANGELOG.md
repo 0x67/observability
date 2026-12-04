@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/0x67/observability/compare/observability-core-v0.3.0...observability-core-v0.3.1) (2026-12-04)
+
+
+### Build
+
+* **workspace:** inherit publish and drop the redundant homepage ([#87](https://github.com/0x67/observability/issues/87)) ([38ec7a4](https://github.com/0x67/observability/commit/38ec7a4464d32f752bfb8773700d9d0d1b456141))
+
 ## [0.3.0](https://github.com/0x67/observability/compare/observability-core-v0.2.1...observability-core-v0.3.0) (2026-11-27)
 
 
