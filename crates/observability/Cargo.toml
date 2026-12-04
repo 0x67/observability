@@ -122,3 +122,8 @@ opentelemetry-proto = { workspace = true, features = [
 [[bench]]
 name = "level_filter"
 harness = false
+
+# run in release, where the profile sets panic = "abort", by tests/panic_abort.rs
+[[example]]
+name = "panic_abort"
+required-features = ["otel-logs"]

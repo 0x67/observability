@@ -50,6 +50,8 @@ A `panic = "abort"` build never runs the guard's drop, so there the hook also ca
 
 `FlushTargets` holds the log writer guards, clones of the span and log providers, the meter provider that `init` adds after `init_metrics`, and `OtlpConfig::timeout`. `flush` takes them with `try_lock` and returns at once when the lock is held, runs `force_flush` on each provider on a thread named `observability-panic-flush`, waits at most the timeout for it, then drops the writer guards on the panicking thread so their queued lines reach the output. `PipelineGuard`'s drop empties the targets first, so a panic during or after shutdown flushes nothing.
 
+[[crates/observability/examples/panic_abort.rs#main]] runs `init` with tracing and an OTLP log sink, logs an event inside a span, and panics on a worker thread. Built with the release profile, which sets `panic = "abort"`, it shows the abort flush end to end; an `#[ignore]` test runs the built binary against the HTTP mock collector rather than through cargo, so it never waits on cargo's build lock.
+
 ## Config surface
 
 Every config type has a `Default` that builds a working pipeline with no tokio runtime, so a caller sets only the fields that differ with `..Default::default()`.
