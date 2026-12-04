@@ -6,7 +6,7 @@ lat:
 
 Behavioral test specifications for the hot-path gate, sampler, counters, histogram merge, and slot retirement in `observability-core`.
 
-In `observability` they cover the config defaults and file format, tracing level and sampling, trace context propagation, the writer sink queue, drop counters, and bounded export queues, the Prometheus recorder, the OTLP metrics recorder, the metrics recorder guard, the OTLP config debug output, exporter debug log, OTLP endpoint credentials and scheme, the OTLP layer filters, the init contract, init end to end, the rolling file sink, OTLP headers, OTLP signal paths, export retry, TLS export, guard drop, and the README compatibility table.
+In `observability` they cover the config defaults and file format, tracing level and sampling, trace context propagation, the writer sink queue, drop counters, and bounded export queues, the Prometheus recorder, the OTLP metrics recorder, the metrics recorder guard, OTLP instance identity, the OTLP config debug output, exporter debug log, OTLP endpoint credentials and scheme, the OTLP layer filters, the init contract, init end to end, the rolling file sink, OTLP headers, OTLP signal paths, export retry, TLS export, guard drop, and the README compatibility table.
 
 ## Runtime gate
 
@@ -243,7 +243,7 @@ With the `serde` feature, the whole config reads from a file. These tests parse 
 
 ### Config file parses into expected values
 
-A JSON document with a gRPC `otlp` table (`timeout_ms` 2500, one header, one resource attribute) and a stdout plus a rolling-file sink parses into those values.
+A JSON document with a gRPC `otlp` table (`timeout_ms` 2500, one header, one resource attribute, `detect_instance` false) and a stdout plus a rolling-file sink parses into those values.
 
 Omitted fields come from each type's `Default`: level `info`, `Rotation::Daily`, and no metrics. The rolling sink keeps `max_files` 3 and `LogFormat::Pretty`.
 
@@ -294,6 +294,44 @@ Constructing a `MetricsGuard` flips the `observability-core` gate on; dropping t
 ### Described histogram exports UCUM unit and text
 
 `describe_histogram!` with `Unit::Bytes` and `"payload size"` before the histogram's first use exports unit `By` and that description, through the histogram builder.
+
+## OTLP instance identity
+
+Every OTLP resource carries `service.instance.id`, `host.name`, and `process.pid`, read once per process, unless `OtlpConfig::detect_instance` is off.
+
+### UUID v4 sets version and variant
+
+`uuid_v4` prints 128 bits as lowercase hex in 8-4-4-4-12 groups, with version digit `4` and a variant digit from `8` to `b`.
+
+All zero bits give `00000000-0000-4000-8000-000000000000`, all one bits give `ffffffff-ffff-4fff-bfff-ffffffffffff`, and `0x0123456789abcdef0123456789abcdef` gives `01234567-89ab-4def-8123-456789abcdef`, which pins the group order.
+
+### Failed host lookup leaves host name out
+
+Given no host name, the attribute builder returns only `service.instance.id` and `process.pid`, so a failed or non-UTF-8 lookup never stops init.
+
+### Detected keys are exactly the three
+
+Given host `h`, the attribute builder returns exactly `service.instance.id`, `process.pid`, and `host.name`. No command line, executable path, or environment value reaches the resource.
+
+### Resource has instance attributes
+
+`otel_resource("svc")` on the default config holds a version 4 UUID text in `service.instance.id`, a non-empty `host.name`, and `process.pid` equal to `std::process::id()` as an `i64`.
+
+### Instance attributes match across providers
+
+Two `otel_resource` calls on different configs, the default HTTP one and a gRPC one with an extra resource pair, return the same three instance values.
+
+### Configured instance id wins
+
+With `resource` set to `service.instance.id = "x"`, the resource holds `x` in place of the detected id.
+
+### Resource attributes env wins over detection
+
+With `OTEL_RESOURCE_ATTRIBUTES=host.name=from-env`, the resource holds `from-env` in place of the detected host name.
+
+### Detection off matches base resource
+
+With `detect_instance = false`, `otel_resource` equals `Resource::builder()` plus the service name and the configured pair.
 
 ## OTLP config debug output
 

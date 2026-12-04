@@ -51,6 +51,10 @@ opentelemetry-proto = { version = "0.33.1", default-features = false }
 # test-only: certificates generated at test time, so no key or expiring PEM is committed
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 opentelemetry-appender-tracing = "0.33.1"
+# instance identity on the OTLP resource: `host.name`, and the random bits of
+# `service.instance.id` (rand 0.9 is already in the tree through opentelemetry_sdk)
+hostname = "0.4.2"
+rand = { version = "0.9.5", default-features = false, features = ["thread_rng"] }
 # backend: metrics exporters
 # only the listener: `push-gateway` adds a hyper-rustls client the crate never uses
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false, features = [

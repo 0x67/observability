@@ -5,12 +5,15 @@
 //! into a public signature; `pipeline/otel.rs` and `metrics.rs` call these to wire
 //! providers. Every exporter's I/O runs on the crate-owned export runtime (`runtime.rs`).
 //!
-//! Under `--no-default-features` the otel impl is gated out. `otel_resource` folds
-//! `service.name` plus the configured `resource` attrs onto every signal provider, so one
-//! `OtlpConfig` drives identical resource attributes across span, metric, and log.
+//! Under `--no-default-features` the otel impl is gated out. `otel_resource` folds the
+//! process's instance attributes, `service.name`, and the configured `resource` attrs onto
+//! every signal provider, so one `OtlpConfig` drives identical resource attributes across
+//! span, metric, and log.
 
 #[cfg(feature = "otel")]
 mod http_client;
+#[cfg(feature = "otel")]
+mod instance;
 #[cfg(feature = "otel")]
 mod runtime;
 mod tls;
@@ -56,6 +59,10 @@ pub struct OtlpConfig {
     pub timeout: Duration,
     /// Used only for `https://` endpoints.
     pub tls: OtlpTls,
+    /// Adds `service.instance.id`, `host.name`, and `process.pid` to every resource.
+    /// Default `true`. Turn it off when the collector adds identity itself, or when the
+    /// host name must not leave the host.
+    pub detect_instance: bool,
 }
 
 impl Default for OtlpConfig {
@@ -67,6 +74,7 @@ impl Default for OtlpConfig {
             resource: BTreeMap::new(),
             timeout: Duration::from_secs(10),
             tls: OtlpTls::default(),
+            detect_instance: true,
         }
     }
 }
@@ -87,6 +95,7 @@ impl fmt::Debug for OtlpConfig {
             .field("resource", &self.resource)
             .field("timeout", &self.timeout)
             .field("tls", &self.tls)
+            .field("detect_instance", &self.detect_instance)
             .finish()
     }
 }
@@ -343,11 +352,30 @@ impl OtlpConfig {
         self.headers.clone().into_iter().collect()
     }
 
-    /// Resource shared by all three signal providers: `service.name` plus every configured
-    /// `resource` pair. One config, identical attributes on span/metric/log.
+    /// Resource shared by all three signal providers: the instance attributes when
+    /// `detect_instance` is on, then the detectors of `Resource::builder()`, `service.name`,
+    /// and every configured `resource` pair, each overriding the ones before it. One config,
+    /// identical attributes on span/metric/log.
     pub(crate) fn otel_resource(&self, service_name: &str) -> opentelemetry_sdk::Resource {
-        let mut builder =
-            opentelemetry_sdk::Resource::builder().with_service_name(service_name.to_string());
+        use opentelemetry_sdk::resource::{
+            EnvResourceDetector, SdkProvidedResourceDetector, TelemetryResourceDetector,
+        };
+
+        let detected = if self.detect_instance {
+            instance::instance_attributes()
+        } else {
+            &[]
+        };
+        // the detector list and order are those of Resource::builder(), so
+        // OTEL_RESOURCE_ATTRIBUTES still overrides a detected value
+        let mut builder = opentelemetry_sdk::Resource::builder_empty()
+            .with_attributes(detected.iter().cloned())
+            .with_detectors(&[
+                Box::new(SdkProvidedResourceDetector),
+                Box::new(TelemetryResourceDetector),
+                Box::new(EnvResourceDetector::new()),
+            ])
+            .with_service_name(service_name.to_string());
         for (key, value) in &self.resource {
             builder = builder.with_attribute(KeyValue::new(key.clone(), value.clone()));
         }

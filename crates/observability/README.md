@@ -82,8 +82,9 @@ resource attributes, timeout, and TLS for every OTLP signal. It builds three sib
 `span_exporter`, `metric_exporter` (under `metrics-otel`), and `log_exporter` (under
 `otel-logs`), off the same transport pair. No `opentelemetry` type crosses a public
 `observability` signature: the builders stay `pub(crate)` and otel-gated. `otel_resource` folds
-`service.name` plus every configured `resource` pair onto whichever provider calls it, so span,
-metric, and log all carry identical resource attributes with no per-signal drift.
+the [instance attributes](#instance-identity), `service.name`, and every configured `resource`
+pair onto whichever provider calls it, so span, metric, and log all carry identical resource
+attributes with no per-signal drift.
 
 `endpoint` is the collector base URL. HTTP export drops one trailing `/` and appends the
 signal's path, so `http://collector:4318` sends spans to `/v1/traces`, log records to
@@ -118,6 +119,40 @@ with exponential backoff from 100 ms to 1.6 s plus up to 100 ms of jitter, the o
 default policy. All attempts for one batch share `OtlpConfig::timeout`. A span or log batch
 that still fails is dropped and counted as `export_failed` (see
 [Delivery limits](#delivery-limits)). The policy has no setting.
+
+### Instance identity
+
+Every OTLP resource carries three attributes that tell apart replicas sharing one config:
+
+| Key | Value |
+| --- | --- |
+| `service.instance.id` | a random UUID v4, created once per process start |
+| `host.name` | the OS host name, left out when the lookup fails or the name is not UTF-8 |
+| `process.pid` | the process id, as an integer |
+
+The span, log, and metric providers of one process carry the same three values, so a backend
+can join a process's signals by instance, and each OTLP metric stream has one writer. A key set
+in `OTEL_RESOURCE_ATTRIBUTES` replaces the detected value, and a key set in
+`OtlpConfig::resource` replaces both, so an operator who assigns instance ids, such as a
+StatefulSet pod name, keeps them. Detection never adds the command line, the executable path,
+or an environment value.
+
+`host.name` leaves the host with every export. Turn detection off when the collector adds
+identity itself, for example with its `resourcedetection` processor, or when the host name
+must not leave the host:
+
+```rust
+use observability::OtlpConfig;
+
+let otlp = OtlpConfig {
+    endpoint: "http://collector:4318".to_owned(),
+    detect_instance: false,
+    ..Default::default()
+};
+```
+
+The resource then holds only the SDK defaults, `service.name`, and the `resource` pairs. A
+config file sets the same field as `detect_instance = false`.
 
 ### TLS
 
