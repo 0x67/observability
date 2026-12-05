@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/0x67/observability/compare/observability-core-v0.3.1...observability-core-v0.4.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** add per-bucket counters to the flusher ([#98](https://github.com/0x67/observability/issues/98))
+* **observability:** record panics as error events ([#95](https://github.com/0x67/observability/issues/95))
+
+### Features
+
+* **core:** add per-bucket counters to the flusher ([#98](https://github.com/0x67/observability/issues/98)) ([d32d594](https://github.com/0x67/observability/commit/d32d594a4225d3c8050ec10378264a4ee5273f8e))
+* **observability:** record panics as error events ([#95](https://github.com/0x67/observability/issues/95)) ([f91306d](https://github.com/0x67/observability/commit/f91306d4e4eabb8ebb25371a0433dd1f68c06720))
+
 ## [0.3.1](https://github.com/0x67/observability/compare/observability-core-v0.3.0...observability-core-v0.3.1) (2026-12-04)
 
 
