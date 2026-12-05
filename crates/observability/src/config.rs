@@ -293,9 +293,7 @@ pub enum PrometheusHistograms {
 impl Default for PrometheusHistograms {
     /// The Prometheus client default seconds buckets.
     fn default() -> Self {
-        Self::Buckets(vec![
-            0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
-        ])
+        Self::Buckets(observability_core::DEFAULT_BUCKETS_SECONDS.to_vec())
     }
 }
 
