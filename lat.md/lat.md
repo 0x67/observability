@@ -54,7 +54,7 @@ Message counting mirrors the same shape: a plain per-thread `Cell<u64>` on the h
 
 ## Shared OTLP, three sibling exporters
 
-[[crates/observability/src/otlp/mod.rs#OtlpConfig]] is the single source of endpoint, protocol, headers, resource attrs, timeout, and TLS for every OTLP signal.
+[[crates/observability/src/otlp/mod.rs#OtlpConfig]] is the single source of endpoint, protocol, headers, resource attrs, timeout, TLS, and compression for every OTLP signal.
 
 `endpoint` is the collector base URL. HTTP export drops one trailing `/` and appends `/v1/traces`, `/v1/logs`, or `/v1/metrics`, because opentelemetry-otlp sends to a programmatic HTTP endpoint as given. gRPC uses the endpoint unchanged, since the service path is part of each gRPC method.
 
@@ -85,6 +85,12 @@ Every OTLP resource carries `service.instance.id`, `host.name`, and `process.pid
 [[crates/observability/src/otlp/instance.rs#instance_attributes]] reads the three once per process through a `LazyLock`, so the span, log, and metric providers carry the same values. `service.instance.id` is a UUID v4 printed from `rand::random::<u128>()`, `host.name` comes from the `hostname` crate, and `process.pid` is an `i64`. A failed host lookup or a name that is not UTF-8 leaves `host.name` out, and init goes on. Detection adds no command line, executable path, or environment value, since those can hold secrets.
 
 The detected values merge first, so `OTEL_RESOURCE_ATTRIBUTES` and then `OtlpConfig::resource` replace any of them. `OtlpConfig::detect_instance` (default `true`) turns detection off, and the resource then equals the plain `Resource::builder()` result plus `service.name` and the configured pairs.
+
+## OTLP compression
+
+`OtlpConfig::compression` picks gzip or zstd for every OTLP export on both transports; each codec needs the cargo feature of the same name.
+
+[[crates/observability/src/otlp/mod.rs#OtlpCompression]] maps to opentelemetry-otlp's `Compression`. A codec whose feature is off returns `OtlpError::FeatureDisabled` at exporter setup, so a config that asks for compression never runs uncompressed. The gRPC and HTTP setups call `with_compression` only when the field is set. HTTP export compresses the body itself, so the crate's reqwest client needs no change, and opentelemetry-otlp applies the codec to the `tls-platform-verifier` channel as well. With the field unset, nothing reaches the builder, and opentelemetry-otlp reads the per-signal `OTEL_EXPORTER_OTLP_*_COMPRESSION` variable, then `OTEL_EXPORTER_OTLP_COMPRESSION`; it skips an env codec whose feature is off with a warning.
 
 ## Redaction
 
@@ -124,7 +130,7 @@ A span's OTel context starts when it is first entered or its headers are read, a
 
 `otel` is the grouping feature. Per-signal features layer on top of it.
 
-`otel` pulls in `opentelemetry`/`opentelemetry_sdk`/`opentelemetry-otlp`/`tracing-opentelemetry`, plus `tokio` and `reqwest` for the export runtime, and gates every `#[cfg(feature = "otel")]` block. `tls` (default) adds rustls with aws-lc-rs for tonic and reqwest and the OS store check; `tls-webpki-roots` adds the bundled Mozilla roots; `tls-platform-verifier` adds `rustls-platform-verifier`. `otel-traces` is a plain alias for `otel`. `otel-logs` adds the OTLP log bridge (`opentelemetry-appender-tracing`). `metrics-prom` adds the Prometheus pull exporter and `metrics-util` for its `MetricKindMask`. `metrics-otel` adds the OTLP metrics recorder, [[crates/observability/src/metrics/otel_recorder/mod.rs#OtelRecorder]] over `metrics-util`'s registry, and implies `otel`. `bunyan` adds the bunyan-format log sink. `serde` adds `Deserialize` to the config types.
+`otel` pulls in `opentelemetry`/`opentelemetry_sdk`/`opentelemetry-otlp`/`tracing-opentelemetry`, plus `tokio` and `reqwest` for the export runtime and `hostname` and `rand` for the instance attributes, and gates every `#[cfg(feature = "otel")]` block. `tls` (default) adds rustls with aws-lc-rs for tonic and reqwest and the OS store check; `tls-webpki-roots` adds the bundled Mozilla roots; `tls-platform-verifier` adds `rustls-platform-verifier`. `otel-traces` is a plain alias for `otel`. `otel-logs` adds the OTLP log bridge (`opentelemetry-appender-tracing`). `gzip` and `zstd` each turn on one codec for both OTLP transports (`opentelemetry-otlp`'s `*-http` and `*-tonic` features) and imply `otel`; `zstd` builds the C library through `zstd-sys`. `metrics-prom` adds the Prometheus pull exporter and `metrics-util` for its `MetricKindMask`. `metrics-otel` adds the OTLP metrics recorder, [[crates/observability/src/metrics/otel_recorder/mod.rs#OtelRecorder]] over `metrics-util`'s registry, and implies `otel`. `bunyan` adds the bunyan-format log sink. `serde` adds `Deserialize` to the config types.
 
 No feature is named `tracing` or `metrics`; those names stay reserved for the extern facade crate deps themselves, so a feature flag never shadows `tracing::` or `metrics::` path resolution.
 

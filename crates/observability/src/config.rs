@@ -324,7 +324,7 @@ mod tests {
     use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, time::Duration};
 
     use super::{LogFormat, LogSinkKind, Rotation};
-    use crate::{ClientCert, ObsConfig, OtlpProtocol, OtlpTls, TlsRoots};
+    use crate::{ClientCert, ObsConfig, OtlpCompression, OtlpProtocol, OtlpTls, TlsRoots};
 
     fn parse(json: &str) -> Result<ObsConfig, serde_json::Error> {
         serde_json::from_str(json)
@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn config_file_parses_into_expected_values() {
         let cfg = parse(
-            r#"{"pipeline":{"service_name":"svc","otlp":{"endpoint":"http://c:4318","protocol":"grpc","timeout_ms":2500,"headers":{"x-key":"k"},"resource":{"env":"ci"},"detect_instance":false},"logging":{"sinks":[{"kind":"stdout"},{"kind":{"rolling_file":{"dir":"/tmp/x","prefix":"p","max_files":3}},"format":"pretty"}]}}}"#,
+            r#"{"pipeline":{"service_name":"svc","otlp":{"endpoint":"http://c:4318","protocol":"grpc","timeout_ms":2500,"headers":{"x-key":"k"},"resource":{"env":"ci"},"detect_instance":false,"compression":"gzip"},"logging":{"sinks":[{"kind":"stdout"},{"kind":{"rolling_file":{"dir":"/tmp/x","prefix":"p","max_files":3}},"format":"pretty"}]}}}"#,
         )
         .expect("the document parses");
 
@@ -348,6 +348,7 @@ mod tests {
         assert_eq!(otlp.headers, map("x-key", "k"));
         assert_eq!(otlp.resource, map("env", "ci"));
         assert!(!otlp.detect_instance);
+        assert_eq!(otlp.compression, Some(OtlpCompression::Gzip));
         let sinks = &pipeline.logging.as_ref().expect("logging is set").sinks;
         assert!(matches!(sinks[0].kind, LogSinkKind::Stdout), "{sinks:?}");
         let LogSinkKind::RollingFile {

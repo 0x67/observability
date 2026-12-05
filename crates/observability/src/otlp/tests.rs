@@ -38,6 +38,44 @@ fn https_without_tls_feature_returns_feature_disabled() {
     }
 }
 
+// @lat: [[tests#OTLP compression#Compression without codec feature fails]]
+#[cfg(all(feature = "otel", any(not(feature = "gzip"), not(feature = "zstd"))))]
+#[test]
+fn compression_without_codec_feature_fails() {
+    use std::sync::PoisonError;
+
+    use super::{ExportRuntime, OtlpCompression, runtime::tests::SLOT_LOCK};
+    use crate::error::OtlpError;
+
+    let _lock = SLOT_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let runtime = ExportRuntime::shared().expect("export runtime starts");
+    let mut codecs = Vec::new();
+    #[cfg(not(feature = "gzip"))]
+    codecs.push((OtlpCompression::Gzip, "gzip"));
+    #[cfg(not(feature = "zstd"))]
+    codecs.push((OtlpCompression::Zstd, "zstd"));
+
+    for (codec, name) in codecs {
+        for (protocol, endpoint) in [
+            (OtlpProtocol::Grpc, "http://127.0.0.1:4317"),
+            (OtlpProtocol::HttpProtobuf, "http://127.0.0.1:4318"),
+        ] {
+            let cfg = OtlpConfig {
+                compression: Some(codec),
+                ..exporter_config(protocol, endpoint)
+            };
+
+            let built = cfg.span_exporter(&runtime);
+
+            assert!(
+                matches!(built, Err(OtlpError::FeatureDisabled { feature }) if feature == name),
+                "{codec:?} {protocol:?}: {:?}",
+                built.err()
+            );
+        }
+    }
+}
+
 // @lat: [[tests#OTLP signal paths#Signal URL appends the signal path]]
 #[cfg(feature = "otel")]
 #[test]

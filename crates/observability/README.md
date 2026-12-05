@@ -154,6 +154,31 @@ let otlp = OtlpConfig {
 The resource then holds only the SDK defaults, `service.name`, and the `resource` pairs. A
 config file sets the same field as `detect_instance = false`.
 
+### Compression
+
+`OtlpConfig::compression` compresses every span, log, and metric export with gzip or zstd, on
+both transports. HTTP export compresses the request body and sets `Content-Encoding`, and gRPC
+export sets `grpc-encoding`. Each codec needs the cargo feature of the same name, `gzip` or
+`zstd`, and neither is on by default. `zstd` builds the C library through `zstd-sys`, so the
+build needs a C compiler. A codec set here whose feature is off fails init with
+`OtlpError::FeatureDisabled`, so a config that asks for compression never sends uncompressed.
+
+```rust
+use observability::{OtlpCompression, OtlpConfig};
+
+let otlp = OtlpConfig {
+    endpoint: "https://collector.example:4318".to_owned(),
+    compression: Some(OtlpCompression::Gzip),
+    ..Default::default()
+};
+```
+
+A config file sets `compression = "gzip"` or `"zstd"`. With `compression` unset,
+opentelemetry-otlp reads `OTEL_EXPORTER_OTLP_TRACES_COMPRESSION`,
+`OTEL_EXPORTER_OTLP_LOGS_COMPRESSION`, or `OTEL_EXPORTER_OTLP_METRICS_COMPRESSION`, then
+`OTEL_EXPORTER_OTLP_COMPRESSION`, each of which takes `gzip`, `zstd`, or `none`. It ignores an
+env codec whose feature is off: it logs a warning, and the export goes out uncompressed.
+
 ### TLS
 
 TLS applies only to `https://` endpoints; `http://localhost` stays plain text. `OtlpConfig::tls`
@@ -274,12 +299,14 @@ values the application records.
 | Feature | Default | Pulls in | Effect |
 | --- | :---: | --- | --- |
 | `logging` | yes | none | stdout / rolling-file log sinks |
-| `otel` | yes | `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `tracing-opentelemetry`, `tokio`, `reqwest` | gates every OTLP block; backs the tracing span sink; runs the `observability-otlp` export runtime |
+| `otel` | yes | `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `tracing-opentelemetry`, `tokio`, `reqwest`, `hostname`, `rand` | gates every OTLP block; backs the tracing span sink; runs the `observability-otlp` export runtime; detects the instance attributes |
 | `tls` | yes | `otel` + rustls (aws-lc-rs) for tonic and reqwest, `rustls-native-certs` | TLS for `https://` endpoints with `TlsRoots::Native` or `CaFileOnly` |
 | `tls-webpki-roots` | no | `tls` + bundled Mozilla roots | `TlsRoots::Webpki` |
 | `tls-platform-verifier` | no | `tls` + `rustls-platform-verifier` | `TlsRoots::Platform` |
 | `otel-traces` | no | `otel` | plain alias for `otel` |
 | `otel-logs` | no | `otel` + `opentelemetry-appender-tracing` | OTLP log-bridge sink |
+| `gzip` | no | `otel` + `flate2` through opentelemetry-otlp's `gzip-http` and `gzip-tonic` | `OtlpCompression::Gzip` |
+| `zstd` | no | `otel` + `zstd` through opentelemetry-otlp's `zstd-http` and `zstd-tonic`; builds the C library, so it needs a C compiler | `OtlpCompression::Zstd` |
 | `metrics-prom` | yes | `metrics-exporter-prometheus` 0.18.3 (licensed `MIT AND Apache-2.0`), `metrics-util` | Prometheus pull recorder |
 | `metrics-otel` | no | `otel` + `metrics-util` | OTLP metrics push through the crate's `OtelRecorder` |
 | `bunyan` | no | `tracing-bunyan-formatter` | bunyan-format log sink |

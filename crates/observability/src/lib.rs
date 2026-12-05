@@ -31,7 +31,7 @@ pub use metrics::{MetricsGuard, init_metrics};
 // hot-path gate lives in the leaf crate; re-export so a binary drives it through `observability`.
 pub use observability_core;
 pub use observability_core::{metrics_enabled, set_metrics_enabled};
-pub use otlp::{ClientCert, OtlpConfig, OtlpProtocol, OtlpTls, TlsRoots};
+pub use otlp::{ClientCert, OtlpCompression, OtlpConfig, OtlpProtocol, OtlpTls, TlsRoots};
 pub use pipeline::{Dropped, PipelineGuard, init_pipeline};
 
 #[cfg(doctest)]

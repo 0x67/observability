@@ -28,6 +28,19 @@ use tonic::{
     transport::{Server, ServerTlsConfig, server::TcpIncoming},
 };
 
+// Each generated server type has its own `accept_compressed`, with no trait in common. Without
+// it, a compressed export fails before the recorder sees it.
+macro_rules! accept_codecs {
+    ($server:expr) => {{
+        let server = $server;
+        #[cfg(feature = "gzip")]
+        let server = server.accept_compressed(tonic::codec::CompressionEncoding::Gzip);
+        #[cfg(feature = "zstd")]
+        let server = server.accept_compressed(tonic::codec::CompressionEncoding::Zstd);
+        server
+    }};
+}
+
 /// Handle to a running mock; it serves until the test process exits.
 pub struct GrpcCollector {
     received: Arc<Mutex<String>>,
@@ -65,9 +78,9 @@ pub fn start(tls: Option<ServerTlsConfig>, failures: usize) -> (String, GrpcColl
             server = server.tls_config(tls).expect("mock collector TLS config");
         }
         let server = server
-            .add_service(TraceServiceServer::new(recorder.clone()))
-            .add_service(LogsServiceServer::new(recorder.clone()))
-            .add_service(MetricsServiceServer::new(recorder))
+            .add_service(accept_codecs!(TraceServiceServer::new(recorder.clone())))
+            .add_service(accept_codecs!(LogsServiceServer::new(recorder.clone())))
+            .add_service(accept_codecs!(MetricsServiceServer::new(recorder)))
             .serve_with_incoming(incoming);
         runtime.block_on(server).expect("mock collector serves");
     });
