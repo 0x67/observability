@@ -116,6 +116,28 @@ After the `Flusher` is dropped, a worker merges one sample and one message, and 
 
 `spawn_flusher` with `Duration::ZERO` returns `FlusherError::ZeroInterval` instead of letting tokio panic.
 
+### Bucket counters count window samples
+
+With `DEFAULT_BUCKETS_SECONDS`, one window of 100 samples of 1 ms, 10 of 20 ms, and one of 3 s gives the cumulative `le` counts the Prometheus layout expects.
+
+`le` reads `0.005` 100, `0.01` 100, `0.025` to `2.5` 110, `5` and `10` 111, and `+Inf` 111, with no other `le` series; the labels match `prometheus_text.txt`. `lat.count` is 111, and `lat.sum` is within 1% of 3.3e9 and described with `Unit::Nanoseconds`.
+
+### Bucket counters add across windows
+
+After the window above, a second window of five 1 ms samples, read once at the end, gives `le="0.005"` 105 and `lat.count` 116, so each tick adds to the counters instead of replacing them.
+
+### Empty window leaves bucket counters
+
+After the window above, a window with no samples leaves every `le` counter, `lat.count`, and `lat.sum` at the first window's values.
+
+### Invalid bounds are refused
+
+`[0.1, 0.1]`, `[0.2, 0.1]`, `[0.0]`, `[-1.0]`, `[f64::NAN]`, and `[f64::INFINITY]` each return `FlusherError::InvalidBounds`. A following call with `[0.1, 0.2]` starts a flusher, which shows the refused calls left the running flag clear.
+
+### No bounds registers base series only
+
+A flusher started with `&[]` registers exactly `lat.p50`, `lat.p99`, `lat.p999`, `lat.max`, `lat.samples`, and `msgs`, and no `.bucket`, `.count`, or `.sum` series.
+
 ## Hot-path allocation
 
 `tests/hot_path_alloc.rs` installs a global allocator that counts each thread's `alloc` and `realloc` calls, so any allocation on the per-message path fails the build's tests.
