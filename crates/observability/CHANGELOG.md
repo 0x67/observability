@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.5.0](https://github.com/0x67/observability/compare/observability-v0.4.0...observability-v0.5.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** add per-bucket counters to the flusher ([#98](https://github.com/0x67/observability/issues/98))
+* **observability:** add process and tokio runtime metrics ([#97](https://github.com/0x67/observability/issues/97))
+* **observability:** record panics as error events ([#95](https://github.com/0x67/observability/issues/95))
+* **observability:** add gzip and zstd otlp compression ([#91](https://github.com/0x67/observability/issues/91))
+
+### Features
+
+* **core:** add per-bucket counters to the flusher ([#98](https://github.com/0x67/observability/issues/98)) ([d32d594](https://github.com/0x67/observability/commit/d32d594a4225d3c8050ec10378264a4ee5273f8e))
+* **observability:** add gzip and zstd otlp compression ([#91](https://github.com/0x67/observability/issues/91)) ([2c39700](https://github.com/0x67/observability/commit/2c39700d7054656ab75699ed13f3b21e490fad0d))
+* **observability:** add process and tokio runtime metrics ([#97](https://github.com/0x67/observability/issues/97)) ([fb35d05](https://github.com/0x67/observability/commit/fb35d0592b3e287a26ae73ce77a8b0af907e5aaa))
+* **observability:** change log levels at runtime ([#92](https://github.com/0x67/observability/issues/92)) ([c25cfdb](https://github.com/0x67/observability/commit/c25cfdb32c0a083ca370ec317f7eda6881922da5))
+* **observability:** record panics as error events ([#95](https://github.com/0x67/observability/issues/95)) ([f91306d](https://github.com/0x67/observability/commit/f91306d4e4eabb8ebb25371a0433dd1f68c06720))
+
+
+### Tests
+
+* **observability:** check the panic hook install rules and abort flush ([#96](https://github.com/0x67/observability/issues/96)) ([f630bcc](https://github.com/0x67/observability/commit/f630bcc9c653ca8e32a35fbbc9a724da83eede4a))
+* **observability:** cover the level handle and bench its filter ([#94](https://github.com/0x67/observability/issues/94)) ([a2c8425](https://github.com/0x67/observability/commit/a2c84254d67c37ebd300171cb2a4c994731451e3))
+
 ## [0.4.0](https://github.com/0x67/observability/compare/observability-v0.3.0...observability-v0.4.0) (2026-12-04)
 
 
