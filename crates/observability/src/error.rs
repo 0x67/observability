@@ -97,6 +97,8 @@ pub enum MetricsError {
     Install(#[source] Box<dyn std::error::Error + Send + Sync + 'static>),
     #[error("cannot build the OTLP metrics exporter")]
     Exporter(#[source] OtlpError),
+    #[error("cannot spawn the metrics refresh thread")]
+    Thread(#[source] std::io::Error),
 }
 
 /// Why an OTLP exporter could not be set up. Upstream errors are boxed, so no

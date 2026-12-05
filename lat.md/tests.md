@@ -265,7 +265,7 @@ A misspelled `servce_name`, and a misspelled `max_file` inside a `rolling_file` 
 
 ## Metrics refresh thread
 
-Unit tests for the thread that refreshes process metrics, under the `process-metrics` feature.
+Unit tests for the refresh thread and its process and runtime ticks, under the `process-metrics` and `runtime-metrics` features.
 
 ### Drop stops thread within a second
 
@@ -274,6 +274,12 @@ After the first tick, dropping a `RefreshThread` with the 15 s period returns wi
 ### Process tick sets resident memory
 
 One process tick under a local `DebuggingRecorder` sets the gauge `process_resident_memory_bytes` above 0, which shows `metrics-process` records through the crate's `metrics` facade.
+
+### Runtime tick sets gauges and worker counters
+
+One tick for a 2-worker runtime with one pending task, under a local `DebuggingRecorder`, sets `tokio.workers` to 2 and `tokio.alive_tasks` to 1.
+
+It also sets `tokio.global_queue_depth`, and on 64-bit targets each of the two counters has the `worker` labels `0` and `1`.
 
 ## Metrics recorder guard drop behavior
 

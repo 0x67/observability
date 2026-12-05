@@ -30,7 +30,8 @@ tracing-opentelemetry = { workspace = true, optional = true }
 opentelemetry = { workspace = true, optional = true }
 opentelemetry_sdk = { workspace = true, optional = true }
 opentelemetry-otlp = { workspace = true, optional = true }
-# OTLP export runtime and the async HTTP client that runs on it.
+# OTLP export runtime and the async HTTP client that runs on it; `runtime-metrics` reads the
+# app runtime's scheduler metrics through it.
 tokio = { workspace = true, optional = true, features = ["rt-multi-thread", "net", "time"] }
 opentelemetry-http = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
@@ -101,6 +102,8 @@ metrics-otel = ["otel", "dep:metrics-util"]
 # the `metrics-process` series, refreshed every 15 s while a recorder is installed. On macOS
 # the build needs libclang.
 process-metrics = ["dep:metrics-process"]
+# `observe_runtime`: the stable tokio scheduler metrics of a runtime the app passes in.
+runtime-metrics = ["dep:tokio"]
 bunyan = ["dep:tracing-bunyan-formatter"]
 serde = ["dep:serde"]
 

@@ -29,11 +29,15 @@ use crate::{
 mod otel_recorder;
 #[cfg(feature = "process-metrics")]
 mod process;
-#[cfg(feature = "process-metrics")]
+#[cfg(any(feature = "process-metrics", feature = "runtime-metrics"))]
 mod refresh;
+#[cfg(feature = "runtime-metrics")]
+mod runtime;
 
 #[cfg(feature = "process-metrics")]
 use self::refresh::RefreshThread;
+#[cfg(feature = "runtime-metrics")]
+pub use self::runtime::{RuntimeMetricsGuard, observe_runtime};
 
 /// The OTLP meter provider and the export runtime its exporter runs on.
 #[cfg(feature = "metrics-otel")]

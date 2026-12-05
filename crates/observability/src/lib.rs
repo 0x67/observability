@@ -28,6 +28,8 @@ pub use config::{
 pub use error::PropagationError;
 pub use error::{LevelError, MetricsError, OtlpError, PipelineError, Signal};
 pub use metrics::{MetricsGuard, init_metrics};
+#[cfg(feature = "runtime-metrics")]
+pub use metrics::{RuntimeMetricsGuard, observe_runtime};
 // hot-path gate lives in the leaf crate; re-export so a binary drives it through `observability`.
 pub use observability_core;
 pub use observability_core::{metrics_enabled, set_metrics_enabled};
