@@ -5,6 +5,7 @@
 //! No `opentelemetry`, no `tracing-subscriber`, so a feed recv loop can pull it without
 //! dragging in backend crates. Backend wiring lives in the `observability` crate.
 
+mod buckets;
 #[cfg(feature = "flush-tokio")]
 mod flush;
 mod gate;
@@ -14,6 +15,7 @@ mod timer;
 
 pub mod field;
 
+pub use buckets::DEFAULT_BUCKETS_SECONDS;
 #[cfg(feature = "flush-tokio")]
 pub use flush::{Flusher, FlusherError, spawn_flusher};
 pub use gate::{metrics_enabled, set_metrics_enabled};

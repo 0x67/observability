@@ -6,6 +6,7 @@ use tokio::runtime::Runtime;
 
 use super::*;
 use crate::{
+    DEFAULT_BUCKETS_SECONDS,
     gate::set_metrics_enabled,
     handoff::{count_msg, merge_local, record_latency_ns},
 };
@@ -30,10 +31,10 @@ fn paused_runtime() -> Runtime {
 }
 
 /// Starts a flusher on `rt` that publishes into `recorder` once per `WINDOW`.
-fn start(rt: &Runtime, recorder: &DebuggingRecorder) -> Flusher {
+fn start(rt: &Runtime, recorder: &DebuggingRecorder, bounds: &[f64]) -> Flusher {
     metrics::with_local_recorder(recorder, || {
         let _context = rt.enter();
-        spawn_flusher("lat", "msgs", WINDOW)
+        spawn_flusher("lat", "msgs", WINDOW, bounds)
     })
     .expect("flusher starts inside a runtime")
 }
@@ -50,13 +51,26 @@ fn on_worker(work: fn()) {
 
 type Snapshot = HashMap<String, (Option<Unit>, DebugValue)>;
 
-/// Reads every metric once; the debugging recorder resets each value it reports.
+/// Reads every metric once, keyed `name` or `name{label=value}`; the debugging recorder resets
+/// each value it reports.
 fn snapshot(snapshotter: &Snapshotter) -> Snapshot {
     snapshotter
         .snapshot()
         .into_vec()
         .into_iter()
-        .map(|(key, unit, _, value)| (key.key().name().to_owned(), (unit, value)))
+        .map(|(key, unit, _, value)| {
+            let key = key.key();
+            let labels: Vec<String> = key
+                .labels()
+                .map(|label| format!("{}={}", label.key(), label.value()))
+                .collect();
+            let name = if labels.is_empty() {
+                key.name().to_owned()
+            } else {
+                format!("{}{{{}}}", key.name(), labels.join(","))
+            };
+            (name, (unit, value))
+        })
         .collect()
 }
 
@@ -105,7 +119,7 @@ fn publishes_window_quantiles_in_seconds() {
     let recorder = DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
     let rt = paused_runtime();
-    let _flusher = start(&rt, &recorder);
+    let _flusher = start(&rt, &recorder, &[]);
 
     on_worker(first_window_work);
     next_window(&rt);
@@ -137,7 +151,7 @@ fn empty_window_keeps_last_quantiles() {
     let recorder = DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
     let rt = paused_runtime();
-    let _flusher = start(&rt, &recorder);
+    let _flusher = start(&rt, &recorder, &[]);
 
     on_worker(first_window_work);
     next_window(&rt);
@@ -155,14 +169,14 @@ fn empty_window_keeps_last_quantiles() {
 fn spawn_outside_runtime_returns_no_runtime() {
     let _state = setup();
     assert_eq!(
-        spawn_flusher("lat", "msgs", WINDOW).err(),
+        spawn_flusher("lat", "msgs", WINDOW, &[]).err(),
         Some(FlusherError::NoRuntime)
     );
 
     let rt = paused_runtime();
     let _context = rt.enter();
     assert!(
-        spawn_flusher("lat", "msgs", WINDOW).is_ok(),
+        spawn_flusher("lat", "msgs", WINDOW, &[]).is_ok(),
         "the failed call must not leave the running flag set"
     );
 }
@@ -174,9 +188,9 @@ fn second_spawn_while_running_is_refused() {
     let _state = setup();
     let rt = paused_runtime();
     let _context = rt.enter();
-    let _first = spawn_flusher("lat", "msgs", WINDOW).expect("first flusher starts");
+    let _first = spawn_flusher("lat", "msgs", WINDOW, &[]).expect("first flusher starts");
     assert_eq!(
-        spawn_flusher("lat", "msgs", WINDOW).err(),
+        spawn_flusher("lat", "msgs", WINDOW, &[]).err(),
         Some(FlusherError::AlreadyRunning)
     );
 }
@@ -189,7 +203,7 @@ fn dropping_handle_allows_respawn() {
     let recorder = DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
     let rt = paused_runtime();
-    drop(start(&rt, &recorder));
+    drop(start(&rt, &recorder, &[]));
     let _ = snapshot(&snapshotter);
 
     on_worker(|| {
@@ -205,7 +219,7 @@ fn dropping_handle_allows_respawn() {
     );
 
     let _context = rt.enter();
-    assert!(spawn_flusher("lat", "msgs", WINDOW).is_ok());
+    assert!(spawn_flusher("lat", "msgs", WINDOW, &[]).is_ok());
 }
 
 /// A zero interval is refused instead of panicking inside tokio.
@@ -216,7 +230,170 @@ fn zero_interval_is_refused() {
     let rt = paused_runtime();
     let _context = rt.enter();
     assert_eq!(
-        spawn_flusher("lat", "msgs", Duration::ZERO).err(),
+        spawn_flusher("lat", "msgs", Duration::ZERO, &[]).err(),
         Some(FlusherError::ZeroInterval)
+    );
+}
+
+/// 100 samples of 1 ms, 10 of 20 ms, and one of 3 s, merged on a thread that exits.
+fn bucket_window_work() {
+    for _ in 0..100 {
+        record_latency_ns(1_000_000);
+    }
+    for _ in 0..10 {
+        record_latency_ns(20_000_000);
+    }
+    record_latency_ns(3_000_000_000);
+    merge_local();
+}
+
+/// The cumulative `le` counts that `bucket_window_work` gives with the default bounds, in the
+/// label text the Prometheus recorder renders in `prometheus_text.txt`.
+const BUCKET_WINDOW: [(&str, u64); 12] = [
+    ("0.005", 100),
+    ("0.01", 100),
+    ("0.025", 110),
+    ("0.05", 110),
+    ("0.1", 110),
+    ("0.25", 110),
+    ("0.5", 110),
+    ("1", 110),
+    ("2.5", 110),
+    ("5", 111),
+    ("10", 111),
+    ("+Inf", 111),
+];
+
+fn bucket(snapshot: &Snapshot, le: &str) -> u64 {
+    counter(snapshot, &format!("lat.bucket{{le={le}}}"))
+}
+
+/// Starts a flusher with the default bounds and publishes one `bucket_window_work` window.
+fn first_bucket_window(rt: &Runtime, recorder: &DebuggingRecorder) -> Flusher {
+    let flusher = start(rt, recorder, &DEFAULT_BUCKETS_SECONDS);
+    on_worker(bucket_window_work);
+    next_window(rt);
+    flusher
+}
+
+/// One window fills the cumulative `le` counters, the count, and the sum in nanoseconds.
+// @lat: [[tests#Tokio flusher#Bucket counters count window samples]]
+#[test]
+fn bucket_counters_count_window_samples() {
+    let _state = setup();
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let rt = paused_runtime();
+    let _flusher = first_bucket_window(&rt, &recorder);
+
+    let published = snapshot(&snapshotter);
+    for (le, count) in BUCKET_WINDOW {
+        assert_eq!(bucket(&published, le), count, "le={le}");
+    }
+    let buckets = published
+        .keys()
+        .filter(|name| name.starts_with("lat.bucket"))
+        .count();
+    assert_eq!(buckets, BUCKET_WINDOW.len());
+    assert_eq!(counter(&published, "lat.count"), 111);
+    assert_within_1pct(counter(&published, "lat.sum") as f64, 3.3e9);
+    assert_eq!(unit(&published, "lat.sum"), Some(Unit::Nanoseconds));
+}
+
+/// A second window adds to the counters instead of replacing them.
+// @lat: [[tests#Tokio flusher#Bucket counters add across windows]]
+#[test]
+fn bucket_counters_add_across_windows() {
+    let _state = setup();
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let rt = paused_runtime();
+    let _flusher = first_bucket_window(&rt, &recorder);
+
+    // no snapshot between the windows: reading resets the counters
+    on_worker(|| {
+        for _ in 0..5 {
+            record_latency_ns(1_000_000);
+        }
+        merge_local();
+    });
+    next_window(&rt);
+
+    let both = snapshot(&snapshotter);
+    assert_eq!(bucket(&both, "0.005"), 105);
+    assert_eq!(counter(&both, "lat.count"), 116);
+}
+
+/// A window with no samples leaves every bucket counter, the count, and the sum as they were.
+// @lat: [[tests#Tokio flusher#Empty window leaves bucket counters]]
+#[test]
+fn empty_window_leaves_bucket_counters() {
+    let _state = setup();
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let rt = paused_runtime();
+    let _flusher = first_bucket_window(&rt, &recorder);
+
+    next_window(&rt);
+
+    let after_idle = snapshot(&snapshotter);
+    for (le, count) in BUCKET_WINDOW {
+        assert_eq!(bucket(&after_idle, le), count, "le={le}");
+    }
+    assert_eq!(counter(&after_idle, "lat.count"), 111);
+    assert_within_1pct(counter(&after_idle, "lat.sum") as f64, 3.3e9);
+}
+
+/// Bad bounds are refused before the running flag is taken.
+// @lat: [[tests#Tokio flusher#Invalid bounds are refused]]
+#[test]
+fn invalid_bounds_are_refused() {
+    let _state = setup();
+    let rt = paused_runtime();
+    let _context = rt.enter();
+    let invalid: [&[f64]; 6] = [
+        &[0.1, 0.1],
+        &[0.2, 0.1],
+        &[0.0],
+        &[-1.0],
+        &[f64::NAN],
+        &[f64::INFINITY],
+    ];
+    for bounds in invalid {
+        assert_eq!(
+            spawn_flusher("lat", "msgs", WINDOW, bounds).err(),
+            Some(FlusherError::InvalidBounds),
+            "{bounds:?}"
+        );
+    }
+
+    assert!(
+        spawn_flusher("lat", "msgs", WINDOW, &[0.1, 0.2]).is_ok(),
+        "a refused call must not leave the running flag set"
+    );
+}
+
+/// With no bounds the flusher registers the base series and nothing else.
+// @lat: [[tests#Tokio flusher#No bounds registers base series only]]
+#[test]
+fn no_bounds_registers_base_series_only() {
+    let _state = setup();
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let rt = paused_runtime();
+    let _flusher = start(&rt, &recorder, &[]);
+
+    let mut names: Vec<String> = snapshot(&snapshotter).into_keys().collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "lat.max",
+            "lat.p50",
+            "lat.p99",
+            "lat.p999",
+            "lat.samples",
+            "msgs"
+        ]
     );
 }

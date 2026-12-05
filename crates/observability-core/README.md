@@ -89,7 +89,7 @@ observability-core = { git = "...", tag = "observability-core-v0.3.1", features 
 ```rust,no_run
 use std::time::Duration;
 
-use observability_core::{Flusher, FlusherError};
+use observability_core::{DEFAULT_BUCKETS_SECONDS, Flusher, FlusherError};
 
 // inside a tokio runtime, after `observability::init` or another `metrics` recorder install
 fn start_flusher() -> Result<Flusher, FlusherError> {
@@ -97,6 +97,7 @@ fn start_flusher() -> Result<Flusher, FlusherError> {
         "feed.decode_latency",
         "feed.msgs",
         Duration::from_secs(15), // the scrape or export interval
+        &DEFAULT_BUCKETS_SECONDS, // or &[] for the gauges and the message counter only
     )?;
     // dropping `flusher` stops the task
     Ok(flusher)
@@ -110,17 +111,36 @@ count to the `feed.msgs` counter and sets five gauges: `feed.decode_latency.p50`
 with `Unit::Count`. A window with no samples sets `.samples` to 0 and leaves the latency gauges
 at their last value, so an idle period never reads as 0 s.
 
+With bucket bounds in seconds, each tick also adds the window to cumulative counters in the
+Prometheus histogram layout:
+
+| Series | Unit | Labels |
+| --- | --- | --- |
+| `feed.decode_latency.bucket` | `Unit::Count` | `le` = each bound as Rust prints the `f64` (`0.005`, `1`, `2.5`), then `+Inf` |
+| `feed.decode_latency.count` | `Unit::Count` | none |
+| `feed.decode_latency.sum` | `Unit::Nanoseconds` | none |
+
+`DEFAULT_BUCKETS_SECONDS` holds the Prometheus client default bounds, `0.005` to `10`, the same
+ones the `observability` crate's Prometheus recorder uses by default. A sample counts toward the
+first bound at or above the highest value its histogram bucket holds. The counts are as precise
+as the histogram, about 1%. A window with no samples leaves every counter as it was.
+
 Call `spawn_flusher` after the recorder install. It builds its metric handles once, and handles
 built before an install are no-ops. Set `interval` to the scrape or export interval: each scrape
 then reads one whole window, and no window falls between two scrapes.
 
 `spawn_flusher` returns `FlusherError::NoRuntime` outside a tokio runtime, `ZeroInterval` for a
-zero interval, and `AlreadyRunning` while a `Flusher` from an earlier call is alive. It panics
+zero interval, `InvalidBounds` for a bound that is not finite, not above 0, or not above the
+bound before it, and `AlreadyRunning` while a `Flusher` from an earlier call is alive. It panics
 when the runtime was built without its time driver.
 
-The gauges describe one process. Quantiles do not combine across instances (averaging p99
-across processes is wrong math), and the flusher doesn't publish per-bucket counters, so it suits
-a single-process service. This is the only feature and the only thing that pulls in `tokio`, and
+The quantile gauges describe one process: averaging p99 across processes is wrong math. The
+bucket counters add up across instances, so a fleet-wide p99 comes from them, for example
+`histogram_quantile(0.99, sum by (le) (rate(feed_decode_latency_bucket[5m])))` once the
+Prometheus recorder has turned the dots into underscores.
+
+Upgrading from 0.3: `spawn_flusher` takes a fourth argument, `bucket_bounds`. Pass `&[]` to keep
+the old series, or `&DEFAULT_BUCKETS_SECONDS` to add the bucket counters. This is the only feature and the only thing that pulls in `tokio`, and
 it enables only tokio's `rt` and `time` features.
 
 ## Performance
