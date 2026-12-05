@@ -15,42 +15,37 @@ records latency and message counts but must stay free of backend crates.
 
 ## Features
 
+✓ marks what a default build includes. Turn on the rest with the cargo feature in the same row.
+
 `observability`:
 
-1. Log sinks for stdout, rolling files, and OTLP, each with its own format and level
-   ([Log level precedence](crates/observability#log-level-precedence),
-   [Rolling file sinks](crates/observability#rolling-file-sinks)).
-2. OTLP span export over HTTP/protobuf or gRPC, with a sample ratio and W3C trace context
-   propagation ([Tracing level and sampling](crates/observability#tracing-level-and-sampling),
-   [Trace context propagation](crates/observability#trace-context-propagation)).
-3. Metrics through the `metrics` facade, served on a Prometheus endpoint or pushed over OTLP
-   ([Prometheus recorder](crates/observability#prometheus-recorder)).
-4. OTLP export on a runtime the crate owns, with TLS on by default, bounded queues, and counted
-   drops ([TLS](crates/observability#tls), [Delivery limits](crates/observability#delivery-limits)).
-5. `service.instance.id`, `host.name`, and `process.pid` on the OTLP resource, so a backend can
-   tell the processes of one service apart ([Instance identity](crates/observability#instance-identity)).
-6. gzip or zstd compression of OTLP exports, behind the `gzip` and `zstd` features
-   ([Compression](crates/observability#compression)).
-7. Log and span levels that change while the process runs, through `LevelHandle`
-   ([Level handle](crates/observability#level-handle)).
-8. A panic hook that records each panic as an `error` event. In a `panic = "abort"` build it
-   flushes the exporters and log writers before the process aborts
-   ([Panic capture](crates/observability#panic-capture)).
-9. Process CPU, memory, file descriptor, and thread metrics behind `process-metrics`, and tokio
-   scheduler metrics for the app's runtime behind `runtime-metrics`
-   ([Process metrics](crates/observability#process-metrics),
-   [Runtime metrics](crates/observability#runtime-metrics)).
-10. Config redaction, and loading the whole config from TOML, YAML, or JSON with the `serde`
-    feature ([Redaction](crates/observability#redaction),
-    [Config files](crates/observability#config-files)).
+| Feature | Cargo feature | Default | Docs |
+| --- | --- | :-: | --- |
+| Stdout and rolling-file log sinks, each with its own format and level | `logging` | ✓ | [Log level precedence](crates/observability#log-level-precedence), [Rolling file sinks](crates/observability#rolling-file-sinks) |
+| Bunyan log format | `bunyan` | | [Feature model](crates/observability#feature-model) |
+| OTLP log sink | `otel-logs` | | [Subscriber pipeline](crates/observability#subscriber-pipeline-init_pipeline) |
+| OTLP span export over HTTP/protobuf or gRPC, with a sample ratio and W3C trace context propagation | `otel` | ✓ | [Tracing level and sampling](crates/observability#tracing-level-and-sampling), [Trace context propagation](crates/observability#trace-context-propagation) |
+| OTLP export on a runtime the crate owns, so the app needs no tokio runtime for it | `otel` | ✓ | [Shared OTLP](crates/observability#shared-otlp) |
+| `service.instance.id`, `host.name`, and `process.pid` on the OTLP resource, so a backend can tell the processes of one service apart | `otel` | ✓ | [Instance identity](crates/observability#instance-identity) |
+| TLS for `https://` endpoints, with rustls and the OS root store | `tls` | ✓ | [TLS](crates/observability#tls) |
+| TLS with the bundled Mozilla roots, or with the OS verifier | `tls-webpki-roots`, `tls-platform-verifier` | | [TLS](crates/observability#tls) |
+| gzip or zstd compression of OTLP exports | `gzip`, `zstd` | | [Compression](crates/observability#compression) |
+| A fixed bound on every queue between the app and a sink, and a count of every item lost | none | ✓ | [Delivery limits](crates/observability#delivery-limits) |
+| Metrics through the `metrics` facade, served on a Prometheus endpoint | `metrics-prom` | ✓ | [Prometheus recorder](crates/observability#prometheus-recorder) |
+| Metrics pushed over OTLP | `metrics-otel` | | [Metrics recorder](crates/observability#metrics-recorder-init_metrics) |
+| Process CPU, memory, file descriptor, and thread metrics | `process-metrics` | | [Process metrics](crates/observability#process-metrics) |
+| Tokio scheduler metrics for the app's runtime, through `observe_runtime` | `runtime-metrics` | | [Runtime metrics](crates/observability#runtime-metrics) |
+| Log and span levels that change while the process runs, through `LevelHandle` | none | ✓ | [Level handle](crates/observability#level-handle) |
+| A panic hook that records each panic as an `error` event, and in a `panic = "abort"` build flushes the exporters and log writers before the abort | none | ✓ | [Panic capture](crates/observability#panic-capture) |
+| Redaction of OTLP header values in the crate's own config | none | ✓ | [Redaction](crates/observability#redaction) |
+| The whole config loaded from TOML, YAML, or JSON | `serde` | | [Config files](crates/observability#config-files) |
 
 `observability-core`:
 
-1. A process-wide metrics gate, and thread-local latency histograms and message counts that
-   record nothing while the gate is off ([Runtime gate](crates/observability-core#runtime-gate)).
-2. An optional tokio flusher that publishes latency quantiles per window. Given bucket bounds,
-   it also publishes cumulative `le` bucket counters, which add up across instances for a
-   fleet-wide percentile ([Optional tokio flusher](crates/observability-core#optional-tokio-flusher)).
+| Feature | Cargo feature | Default | Docs |
+| --- | --- | :-: | --- |
+| A process-wide metrics gate, and thread-local latency histograms and message counts that record nothing while the gate is off | none | ✓ | [Runtime gate](crates/observability-core#runtime-gate) |
+| A tokio flusher that publishes latency quantiles per window. Given bucket bounds, it also publishes cumulative `le` bucket counters, which add up across instances for a fleet-wide percentile | `flush-tokio` | | [Optional tokio flusher](crates/observability-core#optional-tokio-flusher) |
 
 ## Quickstart
 
