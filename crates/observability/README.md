@@ -125,6 +125,53 @@ The budget is 25 ns per sink for an enabled event on 8 threads. A disabled event
 in both rows, since the global max level stops it before any filter runs. Spans were faster with
 `SinkFilter` in both runs of this bench. Run it with `cargo bench -p observability --bench level_filter`.
 
+### Panic capture
+
+After a successful install, `init_pipeline` sets a process panic hook. Each panic then becomes
+one `error` event with target `panic` and the message `thread panicked`, sent to every sink:
+
+| Field | Value |
+| --- | --- |
+| `exception.message` | the panic message: a `&str` or `String` payload, else `Box<dyn Any>` |
+| `code.file.path`, `code.line.number`, `code.column.number` | where the panic happened |
+| `thread.name` | the panicking thread's name, or `<unnamed>` |
+
+After the event, the hook calls the hook that was set before `init_pipeline`, so the default
+stderr message and a crash reporter's hook still run. A hook set after init replaces this one.
+`panic_hook: false` (`panic_hook = false` in a config file) leaves the process hook alone, and
+a failed init never changes it.
+
+```rust
+use observability::{PipelineConfig, init_pipeline};
+
+// the app's own crash reporter stays the only panic hook
+let _guard = init_pipeline(PipelineConfig {
+    panic_hook: false,
+    ..Default::default()
+})?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+In a `panic = "abort"` build the guard's drop never runs. There the hook first flushes the OTel
+providers on a helper thread, waiting at most `OtlpConfig::timeout`, then flushes the log
+writers, and only then calls the earlier hook, which aborts. A panic on an export or log writer
+thread skips the flush, since the flush would wait on that thread's own work. An unwind build
+doesn't flush in the hook: there a panic usually ends one thread or task, and a panic that ends
+`main` unwinds through the guard, whose drop exports the last batch.
+
+The flush covers the OTLP meter provider only when `init` built it. A service that calls
+`init_pipeline` and `init_metrics` separately gets the span and log flush without the metric
+flush.
+
+The event goes through the sinks' level filters like any other, so `RUST_LOG=info,panic=off`
+drops it from every sink. The earlier hook and the abort flush still run.
+
+`examples/panic_abort.rs` panics on a worker thread under the release profile, which sets
+`panic = "abort"`, and `tests/panic_abort.rs` checks that its last event and its panic record
+reach an OTLP/HTTP collector before the process aborts. Build the example first:
+`cargo build --release -p observability --example panic_abort --features otel-logs`, then
+`cargo nextest run -p observability --features otel-logs --test panic_abort --run-ignored only`.
+
 ## Shared OTLP
 
 `OtlpConfig` is the single source of endpoint, protocol (`Grpc` or `HttpProtobuf`), headers,
@@ -420,7 +467,7 @@ drives the hot-path gate through `observability` without a second dependency lin
 
 Each config type implements `Default`. Together the defaults build a working pipeline that
 doesn't need a tokio runtime: `ObsConfig::default()` logs JSON to stdout at `info` for service
-`unknown_service` and leaves `otlp`, `tracing`, and `metrics` unset. Set the fields that differ
+`unknown_service`, leaves `otlp`, `tracing`, and `metrics` unset, and sets the panic hook. Set the fields that differ
 and end the literal with `..Default::default()`. The types have no `#[non_exhaustive]`, which
 keeps struct literals working outside the crate; a minor release before 1.0 may still add
 fields.

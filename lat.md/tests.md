@@ -469,6 +469,26 @@ With the targets' lock held on the calling thread, `flush` returns, and the writ
 
 After `take`, `flush` returns in under 50 ms although the taken writer still has a 100 ms line write in progress.
 
+## Panic hook in an installed pipeline
+
+Integration tests for when `init_pipeline` sets the panic hook and for the abort flush in a real process. Each runs in its own binary, because the hook and the subscriber are process-wide.
+
+### Panic reaches file sink
+
+With `panic_hook` at its default and a JSON file sink, a panic on a worker thread named `panic-worker` writes one `ERROR` line with target `panic`, `thread panicked`, `exception.message`, this file, and the thread name.
+
+### Disabled hook keeps earlier hook
+
+A counting hook is set, then `init_pipeline` runs with `panic_hook` off. A caught panic under a dispatcher that records event targets runs the counting hook once and records no target `panic`.
+
+### Failed init keeps earlier hook
+
+The same check after `init_pipeline` fails with `PipelineError::SampleRatio` for a ratio of 2.0, with `panic_hook` at its default.
+
+### Abort build delivers panic record
+
+`#[ignore]`: the release `panic_abort` example, built beforehand, runs against the HTTP mock collector. It exits unsuccessfully, and the collector holds the earlier event, its span, `exception.message`, and the panic message.
+
 ## Level handle in an installed pipeline
 
 Each test installs a real pipeline with `init_pipeline`, one test per file, and drops the guard before it reads the rolling file sinks in a temp dir or the HTTP mock collector.
