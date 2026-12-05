@@ -403,10 +403,10 @@ values the application records.
 | `otel-traces` | no | `otel` | plain alias for `otel` |
 | `otel-logs` | no | `otel` + `opentelemetry-appender-tracing` | OTLP log-bridge sink |
 | `gzip` | no | `otel` + `flate2` through opentelemetry-otlp's `gzip-http` and `gzip-tonic` | `OtlpCompression::Gzip` |
-| `zstd` | no | `otel` + `zstd` through opentelemetry-otlp's `zstd-http` and `zstd-tonic`; builds the C library, so it needs a C compiler | `OtlpCompression::Zstd` |
+| `zstd` | no | `otel` + `zstd` through opentelemetry-otlp's `zstd-http` and `zstd-tonic` (`zstd` and `zstd-safe` licensed `BSD-3-Clause`, `zstd-sys` `BSD-3-Clause AND BSD-2-Clause`); builds the C library, so it needs a C compiler | `OtlpCompression::Zstd` |
 | `metrics-prom` | yes | `metrics-exporter-prometheus` 0.18.3 (licensed `MIT AND Apache-2.0`), `metrics-util` | Prometheus pull recorder |
 | `metrics-otel` | no | `otel` + `metrics-util` | OTLP metrics push through the crate's `OtelRecorder` |
-| `process-metrics` | no | `metrics-process` 2.4.3 with only `metrics-rs`; on macOS its `libproc` builds through bindgen, so the build needs libclang | process CPU, memory, file descriptor, and thread series while a `MetricsGuard` lives |
+| `process-metrics` | no | `metrics-process` 2.4.3 with only `metrics-rs`; on macOS its `libproc` builds through bindgen (licensed `BSD-3-Clause`, with `libloading` `ISC`), which needs libclang at build time and isn't linked into the binary | process CPU, memory, file descriptor, and thread series while a `MetricsGuard` lives |
 | `runtime-metrics` | no | `tokio` | `observe_runtime` for the app runtime's scheduler metrics |
 | `bunyan` | no | `tracing-bunyan-formatter` | bunyan-format log sink |
 
