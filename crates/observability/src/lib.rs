@@ -26,13 +26,13 @@ pub use config::{
 };
 #[cfg(feature = "otel")]
 pub use error::PropagationError;
-pub use error::{MetricsError, OtlpError, PipelineError, Signal};
+pub use error::{LevelError, MetricsError, OtlpError, PipelineError, Signal};
 pub use metrics::{MetricsGuard, init_metrics};
 // hot-path gate lives in the leaf crate; re-export so a binary drives it through `observability`.
 pub use observability_core;
 pub use observability_core::{metrics_enabled, set_metrics_enabled};
 pub use otlp::{ClientCert, OtlpCompression, OtlpConfig, OtlpProtocol, OtlpTls, TlsRoots};
-pub use pipeline::{Dropped, PipelineGuard, init_pipeline};
+pub use pipeline::{Dropped, LevelHandle, PipelineGuard, init_pipeline};
 
 #[cfg(doctest)]
 #[doc = include_str!("../../../README.md")]

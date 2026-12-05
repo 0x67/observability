@@ -5,9 +5,11 @@ use tracing_appender::rolling::{self, RollingFileAppender};
 use tracing_bunyan_formatter::JsonStorageLayer;
 use tracing_subscriber::Layer;
 #[cfg(feature = "bunyan")]
-use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
-use super::{BoxedLayer, filter::env_filter};
+use super::{BoxedLayer, SinkFilter};
+#[cfg(feature = "bunyan")]
+use super::{filter::init_directives, level::Levels};
 #[cfg(feature = "bunyan")]
 use crate::config::LogSink;
 use crate::{
@@ -54,7 +56,7 @@ pub(super) fn log_layer<W>(
     format: &LogFormat,
     service: &str,
     writer: W,
-    level: &str,
+    filter: SinkFilter,
 ) -> Result<BoxedLayer, PipelineError>
 where
     W: for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static,
@@ -63,17 +65,17 @@ where
         LogFormat::Json => tracing_subscriber::fmt::layer()
             .json()
             .with_writer(writer)
-            .with_filter(env_filter(level))
+            .with_filter(filter)
             .boxed(),
         LogFormat::Pretty => tracing_subscriber::fmt::layer()
             .pretty()
             .with_writer(writer)
-            .with_filter(env_filter(level))
+            .with_filter(filter)
             .boxed(),
         #[cfg(feature = "bunyan")]
         LogFormat::Bunyan => {
             tracing_bunyan_formatter::BunyanFormattingLayer::new(service.to_string(), writer)
-                .with_filter(env_filter(level))
+                .with_filter(filter)
                 .boxed()
         }
         #[cfg(not(feature = "bunyan"))]
@@ -85,14 +87,26 @@ where
 /// The span storage every bunyan sink reads, filtered like the most verbose bunyan sink so
 /// it never raises the process-wide max level above what a bunyan sink prints.
 #[cfg(feature = "bunyan")]
-pub(super) fn bunyan_storage_layer(sinks: &[LogSink], fallback_level: &str) -> Option<BoxedLayer> {
-    sinks
+pub(super) fn bunyan_storage_layer(
+    sinks: &[LogSink],
+    fallback_level: &str,
+    levels: &mut Levels,
+) -> Option<BoxedLayer> {
+    let level = sinks
         .iter()
         .filter(|sink| sink.format == LogFormat::Bunyan)
-        .map(|sink| env_filter(sink.level.as_deref().unwrap_or(fallback_level)))
+        .map(|sink| sink.level.as_deref().unwrap_or(fallback_level))
         // an unknown hint counts as TRACE, the most verbose
-        .max_by_key(|filter| filter.max_level_hint().unwrap_or(LevelFilter::TRACE))
-        .map(|filter| JsonStorageLayer.with_filter(filter).boxed())
+        .max_by_key(|level| {
+            EnvFilter::new(init_directives(level))
+                .max_level_hint()
+                .unwrap_or(LevelFilter::TRACE)
+        })?;
+    Some(
+        JsonStorageLayer
+            .with_filter(levels.sink_filter(level))
+            .boxed(),
+    )
 }
 
 #[cfg(test)]
@@ -129,7 +143,10 @@ mod tests {
     fn bunyan_storage_layer_hint_follows_most_verbose_bunyan_sink() {
         use tracing_subscriber::{Layer, filter::LevelFilter};
 
-        use super::{super::filter::tests::with_rust_log, bunyan_storage_layer};
+        use super::{
+            super::{filter::tests::with_rust_log, level::Levels},
+            bunyan_storage_layer,
+        };
         use crate::config::{LogFormat, LogSink, LogSinkKind};
 
         let sink = |format, level: &str| LogSink {
@@ -144,8 +161,10 @@ mod tests {
             sink(LogFormat::Json, "trace"),
         ];
 
-        let layer = with_rust_log(None, || bunyan_storage_layer(&sinks, "warn"))
-            .expect("bunyan sinks give a storage layer");
+        let layer = with_rust_log(None, || {
+            bunyan_storage_layer(&sinks, "warn", &mut Levels::default())
+        })
+        .expect("bunyan sinks give a storage layer");
 
         assert_eq!(layer.max_level_hint(), Some(LevelFilter::DEBUG));
     }

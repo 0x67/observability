@@ -16,7 +16,7 @@ Two-crate observability lib, reusable by any Rust project. [[crates/observabilit
 
 A rolling file sink whose directory cannot be created or opened returns `PipelineError::RollingFile` with the directory. `max_files` caps the files with the sink's prefix. `tracing-appender` prunes the oldest when the sink opens and on each rotation, which means a restart enforces the cap too.
 
-Each layer in the registry has a filter. One unfiltered layer would leave the registry without a max level hint, which lifts the global max level to `trace`. Both OTel layers, spans and the OTLP log bridge, use [[crates/observability/src/pipeline/filter.rs#otlp_filter]]: the sink's `EnvFilter` combined with [[crates/observability/src/pipeline/filter.rs#ExporterThreadFilter]], which drops events and spans created on the export runtime's threads and the SDK's batch and periodic threads, so exporting never produces more telemetry for the same exporter. Fmt sinks keep only their level filter, and export errors still show in local logs. Bunyan span storage takes the filter of the most verbose bunyan sink.
+Each layer in the registry has a filter. One unfiltered layer would leave the registry without a max level hint, which lifts the global max level to `trace`. Every sink's filter is a [[crates/observability/src/pipeline/level.rs#SinkFilter]] ([[lat#Runtime level change]]). Both OTel layers, spans and the OTLP log bridge, combine it with [[crates/observability/src/pipeline/filter.rs#ExporterThreadFilter]], which drops events and spans created on the export runtime's threads and the SDK's batch and periodic threads, so exporting never produces more telemetry for the same exporter. Fmt sinks keep only their level filter, and export errors still show in local logs. Bunyan span storage takes the filter of the most verbose bunyan sink.
 
 `ObsGuard`, [[crates/observability/src/pipeline/guard.rs#PipelineGuard]], and `MetricsGuard` are `#[must_use]`. A statement like `init_pipeline(cfg)?;` drops the guard at once, which stops the log writers and turns the metrics gate off, so the lint makes that mistake a compile-time warning.
 
@@ -27,6 +27,16 @@ The OTLP arm installs [[crates/observability/src/metrics/otel_recorder/mod.rs#Ot
 The Prometheus recorder takes a [[crates/observability/src/config.rs#PrometheusConfig]]: a listen address (`127.0.0.1:9000` by default), bucketed histograms with the Prometheus client default seconds buckets (or quantile summaries), and an optional idle timeout. Every series gets a `service_name` label with the service name `init_metrics` receives, the Prometheus spelling of `service.name`. The idle timeout drops counter and histogram series not updated for that long and keeps gauges, so a gauge set once stays. The exporter builds with only its `http-listener` feature, which leaves out the push-gateway client.
 
 The subsystems are coupled at runtime in two places. One is the `OtlpConfig` value `init` clones out of `PipelineConfig` before calling `init_pipeline`, then hands to `init_metrics` alongside the service name. The other is the export runtime, which both get from `ExportRuntime::shared`.
+
+## Runtime level change
+
+`PipelineGuard::level_handle` returns a [[crates/observability/src/pipeline/level.rs#LevelHandle]] that changes the filter of every sink, span export included, in a running process, and can put each sink back to its init filter.
+
+Each sink's filter is a [[crates/observability/src/pipeline/level.rs#SinkFilter]]: one `ArcSwap<EnvFilter>` cell that every `Filter` call reads through `load`, which takes no lock. `SinkFilter` forwards the eight `Filter` methods that `EnvFilter`'s own impl overrides. Each sink keeps its own `EnvFilter`, because `EnvFilter` keeps per-span state for span directives.
+
+`LevelHandle::set` parses its directives once and returns `LevelError` before any cell changes. It then stores a new `EnvFilter` in every cell under the handle's mutex and calls `tracing_core::callsite::rebuild_interest_cache`, so callsite interest and `LevelFilter::current()` follow before it returns. `reset` rebuilds each cell from the string [[crates/observability/src/pipeline/filter.rs#init_directives]] gave that sink at init: a valid `RUST_LOG`, else the sink's `level`, else `info`. The handle keeps strings because `EnvFilter` is not `Clone`.
+
+With one dispatcher registered, the rebuild asks only the calling thread's default dispatcher. `init_pipeline` installs the global default, so `set` on any thread without a scoped dispatcher rebuilds the pipeline's interest.
 
 ## Config surface
 

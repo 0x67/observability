@@ -2,26 +2,24 @@
 use tracing::Metadata;
 use tracing_subscriber::EnvFilter;
 #[cfg(feature = "otel")]
-use tracing_subscriber::{
-    Registry,
-    filter::{FilterExt, LevelFilter, combinator::And},
-    layer,
-};
+use tracing_subscriber::{filter::LevelFilter, layer};
 
 #[cfg(feature = "otel")]
 use crate::otlp::EXPORT_THREAD_NAME;
 
-/// Build a sink `EnvFilter`. Precedence: valid `RUST_LOG` > `level` arg > `"info"`.
+/// The directives a sink starts with: a valid `RUST_LOG`, else `level`, else `"info"`.
 ///
-/// `try_from_default_env` errors when `RUST_LOG` is unset or holds bad directives, so the
-/// `level` arg (per-sink or config) takes effect only then. WARNING: a set `RUST_LOG`
-/// overrides every sink uniformly, since each layer builds its filter from the same env;
-/// per-sink `level` applies only while `RUST_LOG` is absent. Empty `RUST_LOG` counts as
-/// set and yields the builder default directive, not `level`.
-pub(super) fn env_filter(level: &str) -> EnvFilter {
-    EnvFilter::try_from_default_env()
-        .or_else(|_| EnvFilter::try_new(level))
-        .unwrap_or_else(|_| EnvFilter::new("info"))
+/// The `level` arg (per-sink or config) takes effect only when `RUST_LOG` is unset or holds
+/// bad directives. WARNING: a set `RUST_LOG` overrides every sink uniformly, since each
+/// sink reads the same env; per-sink `level` applies only while `RUST_LOG` is absent. Empty
+/// `RUST_LOG` counts as set and yields a filter with no directives, not `level`.
+pub(super) fn init_directives(level: &str) -> String {
+    let parses = |directives: &str| EnvFilter::try_new(directives).is_ok();
+    match std::env::var(EnvFilter::DEFAULT_ENV) {
+        Ok(rust_log) if parses(&rust_log) => rust_log,
+        _ if parses(level) => level.to_owned(),
+        _ => "info".to_owned(),
+    }
 }
 
 /// Threads that run only export work: this crate's export runtime and the SDK's batch
@@ -59,24 +57,28 @@ impl<S> layer::Filter<S> for ExporterThreadFilter {
     }
 }
 
-/// Filter for the OTLP span and log layers: the sink level, minus exporter threads.
-#[cfg(feature = "otel")]
-pub(super) fn otlp_filter(level: &str) -> And<EnvFilter, ExporterThreadFilter, Registry> {
-    env_filter(level).and(ExporterThreadFilter)
-}
-
 #[cfg(test)]
 pub(super) mod tests {
-    use std::sync::Mutex;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
-    use super::env_filter;
+    use super::init_directives;
 
     // RUST_LOG is process-global; serialize mutation so a threaded runner cannot race.
     // nextest forks one process per test, but this keeps the tests correct under any runner.
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
+    static DISPATCH_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Held by tests that rebuild the callsite interest cache and by tests that hold a
+    /// dispatcher of their own. While only one dispatcher is registered, tracing-core rebuilds
+    /// the interest against the calling thread's default alone, which can turn off the
+    /// callsites a parallel test's dispatcher needs.
+    pub(in crate::pipeline) fn dispatch_lock() -> MutexGuard<'static, ()> {
+        DISPATCH_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Set (or clear) RUST_LOG, run `build`, then leave env clean. Every pipeline test that
-    /// builds an `EnvFilter` goes through here.
+    /// reads `RUST_LOG` through `init_directives` goes through here.
     pub(in crate::pipeline) fn with_rust_log<T>(
         rust_log: Option<&str>,
         build: impl FnOnce() -> T,
@@ -96,22 +98,23 @@ pub(super) mod tests {
     }
 
     fn filter_string(rust_log: Option<&str>, config: &str) -> String {
-        with_rust_log(rust_log, || env_filter(config).to_string())
+        with_rust_log(rust_log, || init_directives(config))
     }
 
     // @lat: [[tests#OTLP layer filters#Exporter thread filter drops only exporter thread events]]
     #[cfg(feature = "otel")]
     #[test]
     fn exporter_thread_filter_drops_only_exporter_thread_events() {
-        use std::sync::{Arc, PoisonError};
+        use std::sync::Arc;
 
         use tracing::{Dispatch, Event, Subscriber, dispatcher};
         use tracing_subscriber::{
-            Layer, Registry,
+            EnvFilter, Layer, Registry,
+            filter::FilterExt,
             layer::{Context, SubscriberExt},
         };
 
-        use super::otlp_filter;
+        use super::{super::SinkFilter, ExporterThreadFilter};
 
         struct ThreadNames(Arc<Mutex<Vec<String>>>);
 
@@ -134,8 +137,9 @@ pub(super) mod tests {
             });
         }
 
+        let _dispatch = dispatch_lock();
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let filter = with_rust_log(None, || otlp_filter("info"));
+        let filter = SinkFilter::new(EnvFilter::new("info")).and(ExporterThreadFilter);
         let dispatch = Dispatch::new(
             Registry::default().with(ThreadNames(Arc::clone(&seen)).with_filter(filter)),
         );
@@ -189,7 +193,7 @@ pub(super) mod tests {
 
     #[test]
     fn empty_rust_log_counts_as_set() {
-        // empty string IS set, so it beats config yet yields the empty default filter.
+        // empty string IS set, so it beats config yet yields an empty directive list.
         assert_eq!(filter_string(Some(""), "warn"), "");
     }
 }

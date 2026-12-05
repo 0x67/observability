@@ -1,8 +1,11 @@
 use tracing_appender::non_blocking::WorkerGuard;
 
-use super::dropped::{DropCounters, Dropped};
 #[cfg(feature = "otel")]
 use super::otel::OtelProviders;
+use super::{
+    dropped::{DropCounters, Dropped},
+    level::LevelHandle,
+};
 
 /// Holds everything whose drop must outlive the process: non-blocking file writer guards,
 /// the OTel providers, and the export runtime they run on.
@@ -34,6 +37,7 @@ pub struct PipelineGuard {
     // held only so the non-blocking writer threads flush their tail on drop
     pub(super) _workers: Vec<WorkerGuard>,
     pub(super) dropped: DropCounters,
+    pub(super) levels: LevelHandle,
     #[cfg(feature = "otel")]
     pub(super) otel: Option<OtelProviders>,
 }
@@ -43,6 +47,11 @@ impl PipelineGuard {
     /// line buffer. Readable without a metrics recorder.
     pub fn dropped(&self) -> Dropped {
         self.dropped.snapshot()
+    }
+
+    /// A handle that changes the level of every sink, span export included, at runtime.
+    pub fn level_handle(&self) -> LevelHandle {
+        self.levels.clone()
     }
 }
 

@@ -20,9 +20,13 @@ hdrhistogram = "7"
 tokio = "1.54.1"
 # backend: tracing stack
 tracing = "0.1"
+# `callsite::rebuild_interest_cache` after a runtime level change; `tracing` already pulls it in
+tracing-core = "0.1.36"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
 tracing-appender = "0.2"
 tracing-bunyan-formatter = "0.3"
+# the per-sink filter cell that a `LevelHandle` swaps at runtime
+arc-swap = "1.9.5"
 # backend: opentelemetry 0.33
 tracing-opentelemetry = "0.34.0"
 opentelemetry = "0.33.1"
