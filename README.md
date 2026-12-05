@@ -13,6 +13,45 @@ The rule of thumb: link `observability` in your binary or top-level service crat
 up logging, tracing, and metrics; link only `observability-core` in a hot-path library that
 records latency and message counts but must stay free of backend crates.
 
+## Features
+
+`observability`:
+
+1. Log sinks for stdout, rolling files, and OTLP, each with its own format and level
+   ([Log level precedence](crates/observability#log-level-precedence),
+   [Rolling file sinks](crates/observability#rolling-file-sinks)).
+2. OTLP span export over HTTP/protobuf or gRPC, with a sample ratio and W3C trace context
+   propagation ([Tracing level and sampling](crates/observability#tracing-level-and-sampling),
+   [Trace context propagation](crates/observability#trace-context-propagation)).
+3. Metrics through the `metrics` facade, served on a Prometheus endpoint or pushed over OTLP
+   ([Prometheus recorder](crates/observability#prometheus-recorder)).
+4. OTLP export on a runtime the crate owns, with TLS on by default, bounded queues, and counted
+   drops ([TLS](crates/observability#tls), [Delivery limits](crates/observability#delivery-limits)).
+5. `service.instance.id`, `host.name`, and `process.pid` on the OTLP resource, so a backend can
+   tell the processes of one service apart ([Instance identity](crates/observability#instance-identity)).
+6. gzip or zstd compression of OTLP exports, behind the `gzip` and `zstd` features
+   ([Compression](crates/observability#compression)).
+7. Log and span levels that change while the process runs, through `LevelHandle`
+   ([Level handle](crates/observability#level-handle)).
+8. A panic hook that records each panic as an `error` event. In a `panic = "abort"` build it
+   flushes the exporters and log writers before the process aborts
+   ([Panic capture](crates/observability#panic-capture)).
+9. Process CPU, memory, file descriptor, and thread metrics behind `process-metrics`, and tokio
+   scheduler metrics for the app's runtime behind `runtime-metrics`
+   ([Process metrics](crates/observability#process-metrics),
+   [Runtime metrics](crates/observability#runtime-metrics)).
+10. Config redaction, and loading the whole config from TOML, YAML, or JSON with the `serde`
+    feature ([Redaction](crates/observability#redaction),
+    [Config files](crates/observability#config-files)).
+
+`observability-core`:
+
+1. A process-wide metrics gate, and thread-local latency histograms and message counts that
+   record nothing while the gate is off ([Runtime gate](crates/observability-core#runtime-gate)).
+2. An optional tokio flusher that publishes latency quantiles per window. Given bucket bounds,
+   it also publishes cumulative `le` bucket counters, which add up across instances for a
+   fleet-wide percentile ([Optional tokio flusher](crates/observability-core#optional-tokio-flusher)).
+
 ## Quickstart
 
 <!-- x-release-please-start-version -->
@@ -106,7 +145,9 @@ instead of `metrics-exporter-otel`. The `observability-core` and MSRV cells hold
 - **Subscriber pipeline** (`init_pipeline`): a single `tracing_subscriber::Registry`. Logging
   fans out across every configured sink (stdout, rolling file, OTLP-log bridge), each with its
   own format and level filter, fused with exactly one tracing OTLP span sink. Only logging
-  fans out; tracing is never duplicated and never written to disk.
+  fans out; tracing is never duplicated and never written to disk. The guard's `LevelHandle`
+  changes every sink's level at runtime, and a process panic hook records each panic as an
+  `error` event.
 - **Metrics recorder** (`init_metrics`): the `metrics`-facade global recorder (Prometheus pull
   endpoint or OTLP push bridge). Flips the `observability-core` gate on a successful install
   only; any error path leaves the gate untouched.
@@ -147,7 +188,8 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
    ``specification `observability-core` is ambiguous`` and lists both versions. Pin both crates
    to the same tag, as the [Quickstart](#quickstart) says.
 
-2. A full `init` starts these threads, named as below:
+2. A full `init` starts these threads, named as below. The last two rows need features that are
+   off by default, and the runtime metrics thread starts with `observe_runtime`, not `init`:
 
    | Thread | Count | Started for |
    | --- | --- | --- |
@@ -157,6 +199,8 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
    | `OpenTelemetry.Metrics.PeriodicReader` | 1 | OTLP metrics |
    | `observability-otlp` | 1, shared by every OTLP exporter on both transports | the crate's export runtime |
    | `metrics-exporter-prometheus-http-listener` | 1 | Prometheus metrics, when no tokio runtime is current at `init`; inside one, the listener runs on the app's runtime |
+   | `observability-process-metrics` | 1, while the `MetricsGuard` lives | the `process-metrics` feature |
+   | `observability-runtime-metrics` | 1 per `observe_runtime` guard | the `runtime-metrics` feature |
 
    Measured on 0.3.0 on macOS, from a plain `fn main()` with no tokio runtime: stdout,
    rolling-file, and OTLP log sinks, tracing, and OTLP metrics over HTTP/protobuf to
@@ -167,12 +211,17 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
    `ls /proc/<pid>/task | wc -l` counts a process's threads and `cat /proc/<pid>/task/*/comm`
    names them, cut to 15 bytes (`OpenTelemetry.T`).
 
-3. `std::process::exit` skips `Drop` on `ObsGuard`, and so does a panic in a binary built with
-   `panic = "abort"`. Anything still inside the process is then lost: log lines queued for a
-   writer, span and log batches not yet exported, and the last OTLP metrics interval. Return
-   from `main` instead, with `std::process::ExitCode` if the exit code matters, or call
-   `drop(guard)` before `exit`. Tauri apps drop the guard in their `RunEvent::Exit` handler (see
-   the [`observability` crate README](crates/observability#two-subsystems-one-coupling)).
+3. `std::process::exit` skips `Drop` on `ObsGuard`. Anything still inside the process is then
+   lost: log lines queued for a writer, span and log batches not yet exported, and the last OTLP
+   metrics interval. Return from `main` instead, with `std::process::ExitCode` if the exit code
+   matters, or call `drop(guard)` before `exit`. Tauri apps drop the guard in their
+   `RunEvent::Exit` handler (see the
+   [`observability` crate README](crates/observability#two-subsystems-one-coupling)).
+
+   A panic in a binary built with `panic = "abort"` skips `Drop` as well. There the panic hook
+   that `init_pipeline` sets flushes the OTel providers and the log writers before the process
+   aborts. Data is still lost with `panic_hook: false`, and for a panic on an export or log
+   writer thread ([Panic capture](crates/observability#panic-capture)).
 
 4. A collector or backend outage costs each signal something different:
 
@@ -256,6 +305,12 @@ family, because every OTLP signal exporter and the crate's own OTLP metrics reco
 `opentelemetry` version. Export retries transient collector failures within
 `OtlpConfig::timeout`, and the default `tls` feature uses rustls with `aws-lc-rs` on both
 transports.
+
+`gzip`, `zstd`, `process-metrics`, and `runtime-metrics` are off by default. `zstd` builds the
+zstd C library, so it needs a C compiler. On macOS, `process-metrics` builds `libproc` through
+bindgen, which needs libclang. These two features bring in BSD and ISC licensed crates: `zstd`,
+`zstd-safe`, and `zstd-sys` (BSD), and the build-time `bindgen` (BSD-3-Clause) and `libloading`
+(ISC). The crate README's feature table lists them.
 
 ## Workspace
 
