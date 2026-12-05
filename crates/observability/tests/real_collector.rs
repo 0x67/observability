@@ -52,6 +52,7 @@ fn https_export_reaches_real_collector() {
             ..Default::default()
         }),
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     })
     .expect("pipeline installs");
     let metrics = init_metrics(

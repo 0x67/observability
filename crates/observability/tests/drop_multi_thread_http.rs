@@ -30,6 +30,7 @@ fn obs_guard_drop_inside_async_context_delivers_over_http() {
             }),
             logging: None,
             tracing: Some(TracingConfig::default()),
+            panic_hook: true,
         },
         metrics: Some(MetricsConfig {
             exporter: MetricsExporter::Otlp,

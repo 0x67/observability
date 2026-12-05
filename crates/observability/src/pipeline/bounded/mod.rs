@@ -11,7 +11,7 @@ mod logs;
 mod traces;
 
 #[cfg(test)]
-mod test_exporters;
+pub(super) mod test_exporters;
 
 use std::{
     num::NonZeroUsize,

@@ -25,6 +25,7 @@ fn http_export_retries_after_503() {
         }),
         logging: None,
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     };
 
     let guard = init_pipeline(cfg).expect("pipeline installs");

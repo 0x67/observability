@@ -25,7 +25,7 @@ pub(super) fn init_directives(level: &str) -> String {
 /// Threads that run only export work: this crate's export runtime and the SDK's batch
 /// and periodic threads. Events created there describe the export itself.
 #[cfg(feature = "otel")]
-const EXPORTER_THREADS: [&str; 4] = [
+pub(super) const EXPORTER_THREADS: [&str; 4] = [
     EXPORT_THREAD_NAME,
     "OpenTelemetry.Traces.BatchProcessor",
     "OpenTelemetry.Logs.BatchProcessor",

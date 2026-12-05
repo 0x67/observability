@@ -27,6 +27,10 @@ pub struct PipelineConfig {
     pub otlp: Option<OtlpConfig>,
     pub logging: Option<LoggingConfig>,
     pub tracing: Option<TracingConfig>,
+    /// Records every panic as an `error` event with target `panic`, then calls the hook set
+    /// before it. A `panic = "abort"` build also flushes the OTel providers and log writers
+    /// first, waiting at most `OtlpConfig::timeout` for the providers. Default `true`.
+    pub panic_hook: bool,
 }
 
 impl Default for PipelineConfig {
@@ -38,6 +42,7 @@ impl Default for PipelineConfig {
             otlp: None,
             logging: Some(LoggingConfig::default()),
             tracing: None,
+            panic_hook: true,
         }
     }
 }
@@ -334,7 +339,7 @@ mod tests {
     #[test]
     fn config_file_parses_into_expected_values() {
         let cfg = parse(
-            r#"{"pipeline":{"service_name":"svc","otlp":{"endpoint":"http://c:4318","protocol":"grpc","timeout_ms":2500,"headers":{"x-key":"k"},"resource":{"env":"ci"},"detect_instance":false,"compression":"gzip"},"logging":{"sinks":[{"kind":"stdout"},{"kind":{"rolling_file":{"dir":"/tmp/x","prefix":"p","max_files":3}},"format":"pretty"}]}}}"#,
+            r#"{"pipeline":{"service_name":"svc","otlp":{"endpoint":"http://c:4318","protocol":"grpc","timeout_ms":2500,"headers":{"x-key":"k"},"resource":{"env":"ci"},"detect_instance":false,"compression":"gzip"},"panic_hook":false,"logging":{"sinks":[{"kind":"stdout"},{"kind":{"rolling_file":{"dir":"/tmp/x","prefix":"p","max_files":3}},"format":"pretty"}]}}}"#,
         )
         .expect("the document parses");
 
@@ -365,6 +370,7 @@ mod tests {
         assert_eq!(*rotation, Rotation::Daily);
         assert_eq!(max_files.map(NonZeroUsize::get), Some(3));
         assert_eq!(sinks[1].format, LogFormat::Pretty);
+        assert!(!pipeline.panic_hook);
         assert!(cfg.metrics.is_none());
     }
 

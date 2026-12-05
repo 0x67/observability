@@ -27,6 +27,7 @@ fn tracing_on_keeps_global_max_level_and_drops_debug_spans() {
         }),
         logging: None,
         tracing: Some(TracingConfig::default()),
+        panic_hook: true,
     };
 
     let guard = init_pipeline(cfg).expect("pipeline installs");

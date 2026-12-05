@@ -30,6 +30,7 @@ fn obs_guard_drop_inside_current_thread_runtime_delivers_final_batch() {
             }),
             logging: None,
             tracing: Some(TracingConfig::default()),
+            panic_hook: true,
         },
         metrics: Some(MetricsConfig {
             exporter: MetricsExporter::Otlp,

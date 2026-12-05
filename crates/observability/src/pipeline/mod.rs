@@ -7,6 +7,8 @@
 //! single OTLP span sink by design, never fanned out, never on disk. Both read transport
 //! from the shared `OtlpConfig`; that is the only runtime coupling with the metrics recorder.
 
+use std::{sync::Arc, time::Duration};
+
 use tracing_subscriber::{Layer, Registry, layer::SubscriberExt, util::SubscriberInitExt};
 
 #[cfg(feature = "otel")]
@@ -16,6 +18,7 @@ use self::sinks::bunyan_storage_layer;
 use self::{
     dropped::DropCounters,
     level::Levels,
+    panic::{FlushTargets, Targets},
     sinks::{log_layer, rolling_appender},
     writer::sink_writer,
 };
@@ -32,6 +35,7 @@ mod guard;
 mod level;
 #[cfg(feature = "otel")]
 mod otel;
+mod panic;
 mod sinks;
 mod writer;
 
@@ -42,6 +46,9 @@ pub use level::{LevelHandle, SinkFilter};
 type BoxedLayer = Box<dyn Layer<Registry> + Send + Sync>;
 
 /// Build every layer, then install them as the global default via `try_init`.
+///
+/// With `panic_hook` on, a successful install also sets a process panic hook that records
+/// each panic as an `error` event and then calls the hook set before it.
 ///
 /// With tracing on, a successful install also sets the W3C trace context propagator as the
 /// process-wide OTel text map propagator, replacing one set earlier; one set after this
@@ -71,6 +78,9 @@ pub fn init_pipeline(cfg: PipelineConfig) -> Result<PipelineGuard, PipelineError
             opentelemetry_sdk::propagation::TraceContextPropagator::new(),
         );
     }
+    if cfg.panic_hook {
+        panic::install(Arc::clone(&guard.flush));
+    }
     Ok(guard)
 }
 
@@ -83,7 +93,13 @@ fn build_layers(cfg: &PipelineConfig) -> Result<(Vec<BoxedLayer>, PipelineGuard)
     reject_invalid(cfg, sinks)?;
 
     let mut layers: Vec<BoxedLayer> = Vec::new();
-    let mut workers = Vec::new();
+    let mut flush = Targets {
+        timeout: cfg
+            .otlp
+            .as_ref()
+            .map_or(Duration::ZERO, |otlp| otlp.timeout),
+        ..Targets::default()
+    };
     let dropped = DropCounters::default();
     let mut levels = Levels::default();
 
@@ -110,16 +126,22 @@ fn build_layers(cfg: &PipelineConfig) -> Result<(Vec<BoxedLayer>, PipelineGuard)
         let level = sink.level.as_deref().unwrap_or(&cfg.level);
         let filter = levels.sink_filter(level);
         layers.push(log_layer(&sink.format, &cfg.service_name, writer, filter)?);
-        workers.push(worker);
+        flush.writers.push(worker);
     }
 
     #[cfg(feature = "otel")]
-    let otel = otel_layers(cfg, &mut layers, &dropped, &mut levels)?;
+    let otel = otel_layers(
+        cfg,
+        &mut layers,
+        &dropped,
+        &mut levels,
+        &mut flush.providers,
+    )?;
     #[cfg(not(feature = "otel"))]
     reject_otlp_signals(cfg, sinks)?;
 
     let guard = PipelineGuard {
-        _workers: workers,
+        flush: Arc::new(FlushTargets::new(flush)),
         dropped,
         levels: levels.into_handle(),
         #[cfg(feature = "otel")]

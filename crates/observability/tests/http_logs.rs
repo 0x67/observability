@@ -37,6 +37,7 @@ fn log_bridge_drops_exporter_thread_events() {
             ..Default::default()
         }),
         tracing: None,
+        panic_hook: true,
     };
 
     let guard = init_pipeline(cfg).expect("pipeline installs");
