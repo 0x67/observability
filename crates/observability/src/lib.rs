@@ -34,6 +34,12 @@ pub use observability_core::{metrics_enabled, set_metrics_enabled};
 pub use otlp::{ClientCert, OtlpCompression, OtlpConfig, OtlpProtocol, OtlpTls, TlsRoots};
 pub use pipeline::{Dropped, LevelHandle, PipelineGuard, init_pipeline};
 
+/// Internals that `benches/level_filter.rs` measures. Not public API, and no semver promise.
+#[doc(hidden)]
+pub mod __bench {
+    pub use crate::pipeline::SinkFilter;
+}
+
 #[cfg(doctest)]
 #[doc = include_str!("../../../README.md")]
 pub struct RootReadmeDoctests;

@@ -431,6 +431,34 @@ With three cells at `info`, `set("debug")` leaves every cell at `debug`.
 
 Cells built at `info` and `warn` read `trace` after `set("trace")`, and `info` and `warn` again after `reset()`.
 
+## Level handle in an installed pipeline
+
+Each test installs a real pipeline with `init_pipeline`, one test per file, and drops the guard before it reads the rolling file sinks in a temp dir or the HTTP mock collector.
+
+### Debug reaches every sink after set
+
+At `info`, a `debug_span!` and a `debug!` inside it created before `set("debug")` are missing from a JSON file sink, a bunyan file sink (under `bunyan`), and the collector. The same callsites hit after it appear in all three.
+
+### Invalid directives keep filters
+
+After `set("app=notalevel")` returns an error, an `info!` still reaches the JSON file sink at `info` and a `debug!` still doesn't.
+
+### Reset restores each sink level
+
+A sink at the pipeline `level` (`info`) and one with its own `warn` both log an `info!` and a `warn!` after `set("trace")`. After `reset()`, the same callsites reach the first sink with both and the second with the `warn!` only.
+
+### Reset restores RUST_LOG level
+
+With `RUST_LOG=warn` set before init and the pipeline `level` at `info`, an `info!` reaches the file sink after `set("debug")` and is dropped again after `reset()`.
+
+### Raised level still drops exporter threads
+
+With tracing and an OTLP log sink on and the level set to `trace`, a span and an event from a thread named `observability-otlp` never reach the collector, and the same callsites on the test thread do.
+
+### Max level follows set
+
+`LevelFilter::current()` is `INFO` after init, `DEBUG` after `set("debug")`, and `WARN` after `set("warn")`.
+
 ## OTLP layer filters
 
 The OTel span layer, the OTLP log bridge, and the bunyan span storage each carry a filter, so the global max level stays at the configured level and exporter threads produce no OTLP telemetry.
