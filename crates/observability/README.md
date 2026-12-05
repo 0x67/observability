@@ -406,6 +406,8 @@ values the application records.
 | `zstd` | no | `otel` + `zstd` through opentelemetry-otlp's `zstd-http` and `zstd-tonic`; builds the C library, so it needs a C compiler | `OtlpCompression::Zstd` |
 | `metrics-prom` | yes | `metrics-exporter-prometheus` 0.18.3 (licensed `MIT AND Apache-2.0`), `metrics-util` | Prometheus pull recorder |
 | `metrics-otel` | no | `otel` + `metrics-util` | OTLP metrics push through the crate's `OtelRecorder` |
+| `process-metrics` | no | `metrics-process` 2.4.3 with only `metrics-rs`; on macOS its `libproc` builds through bindgen, so the build needs libclang | process CPU, memory, file descriptor, and thread series while a `MetricsGuard` lives |
+| `runtime-metrics` | no | `tokio` | `observe_runtime` for the app runtime's scheduler metrics |
 | `bunyan` | no | `tracing-bunyan-formatter` | bunyan-format log sink |
 
 `default = ["logging", "otel", "tls", "metrics-prom"]`.
@@ -444,6 +446,7 @@ pub enum MetricsError {
     Bind(io::Error),
     Install(Box<dyn Error + Send + Sync>),                // an empty bucket list lands here too
     Exporter(OtlpError),
+    Thread(io::Error),                                    // `observe_runtime` could not spawn its thread
 }
 pub enum PropagationError {                               // `otel` only
     NoOtelLayer,                                          // the pipeline has no tracing
@@ -634,6 +637,63 @@ fn report_drops(guard: &observability::PipelineGuard) {
 4. Each series has a `service_name` label set to the service name passed to `init_metrics`.
 
 The exporter builds with only its `http-listener` feature, without the push-gateway client.
+
+## Process metrics
+
+The `process-metrics` feature, off by default, adds the `metrics-process` series to the recorder
+that `init_metrics` installs. A thread named `observability-process-metrics` refreshes them at
+once and then every 15 s until the `MetricsGuard` drops:
+
+1. `process_cpu_seconds_total`
+2. `process_open_fds` and `process_max_fds`
+3. `process_virtual_memory_bytes` and `process_virtual_memory_max_bytes`
+4. `process_resident_memory_bytes`
+5. `process_start_time_seconds`
+6. `process_threads`
+
+Windows reports neither `process_virtual_memory_max_bytes` nor `process_threads`. The feature
+needs no code: with it on, every successful `init_metrics` starts the thread. A thread that
+fails to start logs a `warn`, and the recorder runs without these series. On macOS,
+`metrics-process` reads the process through `libproc`, which builds through bindgen, so the
+build needs libclang; Xcode provides it.
+
+## Runtime metrics
+
+The `runtime-metrics` feature, off by default, adds `observe_runtime`. It takes a handle to the
+app's tokio runtime and publishes that runtime's stable scheduler metrics, from a thread named
+`observability-runtime-metrics`, at once and then every 15 s until the returned
+`RuntimeMetricsGuard` drops:
+
+| Series | Kind | Value |
+| --- | --- | --- |
+| `tokio.workers` | gauge | worker threads |
+| `tokio.alive_tasks` | gauge | tasks spawned and not yet finished |
+| `tokio.global_queue_depth` | gauge | tasks waiting in the runtime's global queue |
+| `tokio.worker.busy_duration` | counter, label `worker` | nanoseconds the worker spent busy |
+| `tokio.worker.park_count` | counter, label `worker` | times the worker parked |
+
+The two counters exist only on targets with 64-bit atomics. The Prometheus exporter writes the
+dots as underscores, as in `tokio_workers`. Each refresh records into the recorder installed at
+that moment, so `observe_runtime` can run before or after `init_metrics`. The crate's own
+`observability-otlp` export runtime never shows up in these series, since only the handle the
+app passes in is read.
+
+```rust
+# #[cfg(feature = "runtime-metrics")]
+#[tokio::main]
+async fn main() -> Result<(), observability::MetricsError> {
+    let _runtime_metrics = observability::observe_runtime(&tokio::runtime::Handle::current())?;
+    // serve here; dropping the guard stops the refresh
+    Ok(())
+}
+# #[cfg(not(feature = "runtime-metrics"))]
+# fn main() {}
+```
+
+`observe_runtime` returns `MetricsError::Thread` when the refresh thread can't be spawned.
+Metrics that need `--cfg tokio_unstable`, such as per-worker poll and steal counts, local queue
+depths, blocking thread counts, and poll time histograms, are left out, so the feature works in
+an ordinary build.
 
 ## Building without backends
 

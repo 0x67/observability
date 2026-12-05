@@ -27,6 +27,17 @@ use crate::{
 
 #[cfg(feature = "metrics-otel")]
 mod otel_recorder;
+#[cfg(feature = "process-metrics")]
+mod process;
+#[cfg(any(feature = "process-metrics", feature = "runtime-metrics"))]
+mod refresh;
+#[cfg(feature = "runtime-metrics")]
+mod runtime;
+
+#[cfg(feature = "process-metrics")]
+use self::refresh::RefreshThread;
+#[cfg(feature = "runtime-metrics")]
+pub use self::runtime::{RuntimeMetricsGuard, observe_runtime};
 
 /// The OTLP meter provider and the export runtime its exporter runs on.
 #[cfg(feature = "metrics-otel")]
@@ -52,6 +63,9 @@ pub struct MetricsGuard {
     // read only by `shutdown_otel` and `otlp_provider` under `metrics-otel`; unit type otherwise.
     #[allow(dead_code)]
     otel: OtelMeterProvider,
+    // `None` when the refresh thread failed to start
+    #[cfg(feature = "process-metrics")]
+    process: Option<RefreshThread>,
 }
 
 impl MetricsGuard {
@@ -63,7 +77,16 @@ impl MetricsGuard {
     )]
     fn new(otel: OtelMeterProvider) -> Self {
         observability_core::set_metrics_enabled(true);
-        Self { otel }
+        Self {
+            otel,
+            // the recorder is already installed, so a failed start only loses these series
+            #[cfg(feature = "process-metrics")]
+            process: process::start()
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "process metrics thread failed to start");
+                })
+                .ok(),
+        }
     }
 
     #[cfg(feature = "metrics-otel")]
@@ -88,6 +111,9 @@ impl MetricsGuard {
 impl Drop for MetricsGuard {
     fn drop(&mut self) {
         observability_core::set_metrics_enabled(false);
+        // stopped first, so no refresh records into a provider that is shutting down
+        #[cfg(feature = "process-metrics")]
+        drop(self.process.take());
         self.shutdown_otel();
     }
 }
