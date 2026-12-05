@@ -90,6 +90,7 @@ recorder.
 | observability-v0.2.2 | 0.2.1 | 0.31 | 0.32 | 0.3 | 0.24 | 0.17 | 0.1 / 0.3 | 0.14 | 1.96.1 |
 | observability-v0.3.0 | 0.3.0 | 0.33 | 0.34 | in-crate | 0.24 | 0.18 | 0.1 / 0.3 | 0.14 | 1.88.0 |
 | observability-v0.4.0 | 0.3.1 | 0.33 | 0.34 | in-crate | 0.24 | 0.18 | 0.1 / 0.3 | 0.14 | 1.88.0 |
+| observability-v0.5.0 | 0.4.0 | 0.33 | 0.34 | in-crate | 0.24 | 0.18 | 0.1 / 0.3 | 0.14 | 1.88.0 |
 
 Upstream cells hold the major.minor version, since every crate here is 0.x and a 0.x minor
 bump breaks its API. The opentelemetry family is `opentelemetry`, `opentelemetry_sdk`,
