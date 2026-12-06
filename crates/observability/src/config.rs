@@ -225,6 +225,11 @@ const DEFAULT_EXPORT_BATCH: NonZeroUsize = NonZeroUsize::new(512).unwrap();
 #[cfg_attr(feature = "serde", serde(default, deny_unknown_fields))]
 pub struct MetricsConfig {
     pub exporter: MetricsExporter,
+    /// `init` returns an install failure as `PipelineError::Metrics` instead of logging a
+    /// warning and running without metrics. The pipeline is up by then and stays the global
+    /// subscriber, so a second `init` in the process returns `PipelineError::AlreadyInit`.
+    /// `init_metrics` ignores this field. Default `false`.
+    pub required: bool,
 }
 
 /// Metrics exporter choice: Prometheus pull endpoint or OTLP push bridge. The default is

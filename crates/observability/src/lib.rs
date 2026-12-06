@@ -73,7 +73,13 @@ pub struct ObsGuard {
 /// metrics sharing the pipeline's `OtlpConfig` and service name.
 ///
 /// A pipeline failure is fatal and returned. A metrics failure is downgraded to a
-/// `tracing::warn!` and `metrics: None`, never taking down logging or tracing.
+/// `tracing::warn!` and `metrics: None`, never taking down logging or tracing, unless
+/// [`MetricsConfig::required`] is set.
+///
+/// # Errors
+///
+/// Returns the [`PipelineError`] of a pipeline that fails to come up, and
+/// [`PipelineError::Metrics`] for a required recorder that fails to install.
 pub fn init(cfg: ObsConfig) -> Result<ObsGuard, PipelineError> {
     // clone the two values metrics needs before the pipeline config is moved into init.
     let service_name = cfg.pipeline.service_name.clone();
@@ -82,13 +88,22 @@ pub fn init(cfg: ObsConfig) -> Result<ObsGuard, PipelineError> {
     let pipeline = init_pipeline(cfg.pipeline)?;
 
     let metrics = match cfg.metrics {
-        Some(mcfg) => match init_metrics(mcfg, otlp.as_ref(), &service_name) {
-            Ok(guard) => Some(guard),
-            Err(e) => {
-                tracing::warn!(error = %e, "metrics init failed, running without metrics");
-                None
+        Some(mcfg) => {
+            let required = mcfg.required;
+            match init_metrics(mcfg, otlp.as_ref(), &service_name) {
+                Ok(guard) => Some(guard),
+                Err(e) if required => {
+                    // logged here while the pipeline guard still holds the sinks; the return
+                    // drops it, which flushes and stops them
+                    tracing::error!(error = %e, "required metrics recorder failed to install");
+                    return Err(PipelineError::Metrics(e));
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "metrics init failed, running without metrics");
+                    None
+                }
             }
-        },
+        }
         None => None,
     };
 

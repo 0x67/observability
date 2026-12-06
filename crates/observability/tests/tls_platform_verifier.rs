@@ -51,6 +51,7 @@ fn platform_verifier_with_extra_root_exports_on_both_transports() {
     let metrics = init_metrics(
         MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         },
         Some(&otlp(OtlpProtocol::HttpProtobuf, http_base, platform())),
         "tls-platform",

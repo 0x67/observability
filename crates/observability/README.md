@@ -60,7 +60,9 @@ pub fn init(cfg: ObsConfig) -> Result<ObsGuard, PipelineError>;
 tracing with no recorder. The pipeline comes up first (so a metrics warning is itself logged),
 then metrics reuse the pipeline's cloned `OtlpConfig` and service name. A pipeline failure is
 fatal and returned; a metrics failure downgrades to `tracing::warn!` plus `metrics: None`, never
-taking down logging or tracing. Hold the returned `ObsGuard` for the process lifetime.
+taking down logging or tracing. A binary that must not run without metrics sets
+`MetricsConfig::required`: `init` then logs the failure as an error and returns it as
+`PipelineError::Metrics`. Hold the returned `ObsGuard` for the process lifetime.
 
 ### Guard lifetime
 

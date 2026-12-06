@@ -34,6 +34,7 @@ fn obs_guard_drop_inside_async_context_delivers_over_http() {
         },
         metrics: Some(MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         }),
     };
     let app = tokio::runtime::Builder::new_multi_thread()

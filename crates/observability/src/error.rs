@@ -28,6 +28,8 @@ pub enum PipelineError {
     SampleRatio(f64),
     #[error("at most one LogSinkKind::Otlp sink is allowed")]
     DuplicateOtlpLogSink,
+    #[error("the required metrics recorder failed to install")]
+    Metrics(#[source] MetricsError),
 }
 
 /// Why [`LevelHandle::set`](crate::LevelHandle::set) rejected its input. The parse error

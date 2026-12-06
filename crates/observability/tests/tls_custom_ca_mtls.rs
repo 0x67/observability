@@ -47,6 +47,7 @@ fn custom_ca_and_client_cert_export_on_both_transports() {
     let metrics = init_metrics(
         MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         },
         Some(&otlp(OtlpProtocol::HttpProtobuf, http_base, pki.otlp_tls())),
         "tls-mtls",

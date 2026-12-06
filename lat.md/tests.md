@@ -647,6 +647,18 @@ With `logging`, `tracing`, and `otlp` all `None`, a first `init_pipeline` succee
 
 `init_metrics` with a Prometheus listener on `192.0.2.1:0` (TEST-NET-1, which no CI host owns) returns `MetricsError::Bind`, and `metrics_enabled()` is still `false` afterwards.
 
+## Required metrics
+
+`MetricsConfig::required` decides whether a recorder that fails to install fails `init`. Each test is its own binary, since `init` sets the global subscriber.
+
+### Required recorder failure returns the install error
+
+`init` with the OTLP exporter, no `otlp` in the pipeline config, and `required: true` returns `PipelineError::Metrics` with a `MetricsError::Install` source.
+
+### Optional recorder failure runs without metrics
+
+The same config with `required: false` returns `Ok`, and the guard's `metrics` is `None`.
+
 ## Rolling file sink
 
 A rolling file sink fails init with a typed error instead of a panic, and keeps at most `max_files` files with its prefix.

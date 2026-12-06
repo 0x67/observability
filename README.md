@@ -149,7 +149,9 @@ instead of `metrics-exporter-otel`. The `observability-core` and MSRV cells hold
 
 `init` runs both. The pipeline comes up first so that a metrics failure is itself logged, and a
 metrics install failure downgrades to a `tracing::warn!` plus `metrics: None` instead of taking
-down logging or tracing. A pipeline failure is fatal and returned, and that includes config the
+down logging or tracing. With `MetricsConfig::required` set, `init` logs that failure as an error
+and returns it as `PipelineError::Metrics`. The pipeline it brought up stays the global
+subscriber, so a second `init` in the process returns `AlreadyInit`. A pipeline failure is fatal and returned, and that includes config the
 build cannot honor: a missing `otlp`, a missing cargo feature, an exporter that fails to build.
 
 Both subsystems export on one tokio runtime the crate owns, so neither depends on the app's

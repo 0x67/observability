@@ -316,6 +316,7 @@ mod tests {
         };
         let cfg = MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         };
 
         let result = init_metrics(cfg, Some(&otlp), "metrics-test");
@@ -337,6 +338,7 @@ mod tests {
         let install = |histogram_bounds| {
             let cfg = MetricsConfig {
                 exporter: MetricsExporter::Otlp(OtlpMetricsConfig { histogram_bounds }),
+                ..Default::default()
             };
             init_metrics(cfg, None, "metrics-test")
         };

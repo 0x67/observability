@@ -51,6 +51,7 @@ fn export_without_client_cert_is_rejected() {
     let metrics = init_metrics(
         MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         },
         Some(&otlp(OtlpProtocol::HttpProtobuf, http_base, without_cert())),
         "tls-no-client-cert",
