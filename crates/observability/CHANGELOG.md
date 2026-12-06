@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/0x67/observability/compare/observability-v0.5.0...observability-v0.6.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **observability:** return the metrics install error when metrics are required ([#103](https://github.com/0x67/observability/issues/103))
+* **observability:** set OTLP histogram bounds from config ([#102](https://github.com/0x67/observability/issues/102))
+
+### Features
+
+* **observability:** return the metrics install error when metrics are required ([#103](https://github.com/0x67/observability/issues/103)) ([2735cb4](https://github.com/0x67/observability/commit/2735cb4be043e25a78dced3a368d1a4d625c4a31))
+* **observability:** set OTLP histogram bounds from config ([#102](https://github.com/0x67/observability/issues/102)) ([cf36d71](https://github.com/0x67/observability/commit/cf36d71cc63a6a7de88d2eb2b4d4f7675ff4d097))
+
+
+### Documentation
+
+* add tier guidance for published libraries ([#104](https://github.com/0x67/observability/issues/104)) ([971f1a9](https://github.com/0x67/observability/commit/971f1a9650e48970bc794e5bb4975789eda6a648))
+
 ## [0.5.0](https://github.com/0x67/observability/compare/observability-v0.4.0...observability-v0.5.0) (2026-12-05)
 
 
