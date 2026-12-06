@@ -237,7 +237,7 @@ pub struct MetricsConfig {
 )]
 pub enum MetricsExporter {
     Prometheus(PrometheusConfig),
-    Otlp,
+    Otlp(OtlpMetricsConfig),
 }
 
 impl Default for MetricsExporter {
@@ -294,6 +294,27 @@ impl Default for PrometheusHistograms {
     /// The Prometheus client default seconds buckets.
     fn default() -> Self {
         Self::Buckets(observability_core::DEFAULT_BUCKETS_SECONDS.to_vec())
+    }
+}
+
+/// OTLP push settings for the metrics recorder. The endpoint, headers and TLS come from the
+/// pipeline's `OtlpConfig`. The default exports histograms with the Prometheus client default
+/// seconds buckets, as the Prometheus arm does.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default, deny_unknown_fields))]
+pub struct OtlpMetricsConfig {
+    /// Upper bounds of every OTLP histogram, in the unit it records. Each must be finite and
+    /// above the one before, or `init_metrics` fails. An empty list exports a single bucket
+    /// plus the count, sum, min and max.
+    pub histogram_bounds: Vec<f64>,
+}
+
+impl Default for OtlpMetricsConfig {
+    fn default() -> Self {
+        Self {
+            histogram_bounds: observability_core::DEFAULT_BUCKETS_SECONDS.to_vec(),
+        }
     }
 }
 

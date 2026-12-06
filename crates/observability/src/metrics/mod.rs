@@ -20,7 +20,7 @@ use crate::config::PrometheusHistograms;
 #[cfg(feature = "metrics-otel")]
 use crate::otlp::ExportRuntime;
 use crate::{
-    config::{MetricsConfig, MetricsExporter, PrometheusConfig},
+    config::{MetricsConfig, MetricsExporter, OtlpMetricsConfig, PrometheusConfig},
     error::MetricsError,
     otlp::OtlpConfig,
 };
@@ -129,7 +129,7 @@ pub fn init_metrics(
 ) -> Result<MetricsGuard, MetricsError> {
     match cfg.exporter {
         MetricsExporter::Prometheus(prometheus) => install_prometheus(&prometheus, service_name),
-        MetricsExporter::Otlp => install_otlp(otlp, service_name),
+        MetricsExporter::Otlp(otlp_metrics) => install_otlp(otlp_metrics, otlp, service_name),
     }
 }
 
@@ -203,9 +203,11 @@ fn install_prometheus(
 
 #[cfg(feature = "metrics-otel")]
 fn install_otlp(
+    cfg: OtlpMetricsConfig,
     otlp: Option<&OtlpConfig>,
     service_name: &str,
 ) -> Result<MetricsGuard, MetricsError> {
+    check_histogram_bounds(&cfg.histogram_bounds)?;
     let otlp = otlp.ok_or_else(|| {
         MetricsError::Install("otlp exporter requested but no OtlpConfig was provided".into())
     })?;
@@ -217,7 +219,8 @@ fn install_otlp(
         .with_periodic_exporter(exporter)
         .with_resource(otlp.otel_resource(service_name))
         .build();
-    let recorder = otel_recorder::OtelRecorder::new(provider.meter("observability"));
+    let recorder =
+        otel_recorder::OtelRecorder::new(provider.meter("observability"), cfg.histogram_bounds);
     ::metrics::set_global_recorder(recorder).map_err(|e| MetricsError::Install(Box::new(e)))?;
     Ok(MetricsGuard::new(Some(OtlpMeter {
         provider,
@@ -225,8 +228,23 @@ fn install_otlp(
     })))
 }
 
+/// The OTel SDK turns bounds that hold NaN, an infinity, or a value not above the one before
+/// it into a histogram that drops every sample, so they fail the install instead.
+#[cfg(feature = "metrics-otel")]
+fn check_histogram_bounds(bounds: &[f64]) -> Result<(), MetricsError> {
+    let mut previous = f64::NEG_INFINITY;
+    for (index, &value) in bounds.iter().enumerate() {
+        if !value.is_finite() || value <= previous {
+            return Err(MetricsError::HistogramBounds { index, value });
+        }
+        previous = value;
+    }
+    Ok(())
+}
+
 #[cfg(not(feature = "metrics-otel"))]
 fn install_otlp(
+    _cfg: OtlpMetricsConfig,
     _otlp: Option<&OtlpConfig>,
     _service_name: &str,
 ) -> Result<MetricsGuard, MetricsError> {
@@ -297,7 +315,7 @@ mod tests {
             ..Default::default()
         };
         let cfg = MetricsConfig {
-            exporter: MetricsExporter::Otlp,
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
         };
 
         let result = init_metrics(cfg, Some(&otlp), "metrics-test");
@@ -306,6 +324,38 @@ mod tests {
             matches!(result, Err(MetricsError::Exporter(OtlpError::Build(_)))),
             "{:?}",
             result.err()
+        );
+        assert!(!observability_core::metrics_enabled());
+    }
+
+    // @lat: [[tests#Init contract#Invalid OTLP histogram bounds fail before the OTLP config check]]
+    #[cfg(feature = "metrics-otel")]
+    #[test]
+    fn invalid_otlp_histogram_bounds_fail_before_the_otlp_config_check() {
+        let _lock = GATE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        // no OtlpConfig, so only the bounds check can return HistogramBounds
+        let install = |histogram_bounds| {
+            let cfg = MetricsConfig {
+                exporter: MetricsExporter::Otlp(OtlpMetricsConfig { histogram_bounds }),
+            };
+            init_metrics(cfg, None, "metrics-test")
+        };
+
+        let nan = install(vec![1.0, f64::NAN]);
+        let unordered = install(vec![2.0, 1.0]);
+
+        assert!(
+            matches!(nan, Err(MetricsError::HistogramBounds { index: 1, value }) if value.is_nan()),
+            "{:?}",
+            nan.err()
+        );
+        assert!(
+            matches!(
+                unordered,
+                Err(MetricsError::HistogramBounds { index: 1, value }) if value == 1.0
+            ),
+            "{:?}",
+            unordered.err()
         );
         assert!(!observability_core::metrics_enabled());
     }

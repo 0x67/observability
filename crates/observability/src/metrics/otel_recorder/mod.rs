@@ -1,7 +1,8 @@
 //! `metrics` recorder that exports through an OpenTelemetry meter.
 //!
 //! Each `metrics::Key` gets one OTel instrument with the key's labels as attributes:
-//! an observable `u64` counter, an observable `f64` gauge, or an `f64` histogram.
+//! an observable `u64` counter, an observable `f64` gauge, or an `f64` histogram with the
+//! bucket bounds the recorder was built with.
 //! `Counter::absolute` keeps the larger of the stored and the new value, so a counter
 //! never reports a drop.
 
@@ -28,9 +29,9 @@ pub(crate) struct OtelRecorder {
 }
 
 impl OtelRecorder {
-    pub(crate) fn new(meter: Meter) -> Self {
+    pub(crate) fn new(meter: Meter, histogram_bounds: Vec<f64>) -> Self {
         let descriptions = Arc::new(Descriptions::default());
-        let storage = OtelStorage::new(meter, Arc::clone(&descriptions));
+        let storage = OtelStorage::new(meter, histogram_bounds, Arc::clone(&descriptions));
         Self {
             registry: Registry::new(storage),
             descriptions,

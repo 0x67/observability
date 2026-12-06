@@ -8,8 +8,8 @@ mod grpc_collector;
 use std::time::{Duration, Instant};
 
 use observability::{
-    MetricsConfig, MetricsExporter, ObsConfig, OtlpConfig, OtlpProtocol, PipelineConfig,
-    TracingConfig, init,
+    MetricsConfig, MetricsExporter, ObsConfig, OtlpConfig, OtlpMetricsConfig, OtlpProtocol,
+    PipelineConfig, TracingConfig, init,
 };
 
 // @lat: [[tests#Guard drop#ObsGuard drop inside current_thread runtime delivers final batch]]
@@ -33,7 +33,7 @@ fn obs_guard_drop_inside_current_thread_runtime_delivers_final_batch() {
             panic_hook: true,
         },
         metrics: Some(MetricsConfig {
-            exporter: MetricsExporter::Otlp,
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
         }),
     };
     let app = tokio::runtime::Builder::new_current_thread()

@@ -38,13 +38,17 @@ Installs the `metrics`-facade global recorder chosen by `MetricsExporter`:
 
 - `Prometheus(PrometheusConfig)`: a pull endpoint, by default on `127.0.0.1:9000` with bucketed
   histograms and a `service_name` label on every series.
-- `Otlp`: OTLP push over the shared `OtlpConfig`, through the crate's own recorder,
-  `OtelRecorder`. It creates one OTel instrument per metric key with the key's labels as
-  attributes, and a unit given to `describe_*` before first use goes out as its UCUM string
-  (`s`, `By`, `1`).
+- `Otlp(OtlpMetricsConfig)`: OTLP push over the shared `OtlpConfig`, through the crate's own
+  recorder, `OtelRecorder`. It creates one OTel instrument per metric key with the key's labels
+  as attributes, and a unit given to `describe_*` before first use goes out as its UCUM string
+  (`s`, `By`, `1`). Histograms use the bucket bounds in `histogram_bounds`, by default
+  the same seconds buckets as the Prometheus arm. A service that times sub-millisecond work
+  sets its own list, such as `[1e-7, 2.5e-7, 5e-7, 1e-6, ..., 5.0, 10.0]`.
 
 The `observability-core` gate flips true only on a successful install; any error path returns
 before touching it. An OTLP exporter that fails to build returns `MetricsError::Exporter`.
+Before the exporter is built, a histogram bound that is NaN, infinite, or not above the one
+before it fails the install with `MetricsError::HistogramBounds` and its index.
 
 ### `init`: both at once
 
@@ -463,7 +467,8 @@ type appears in a public signature; the install site picks the source.
 `PipelineConfig` and its parts are plain data with no `opentelemetry` type in any field:
 `LoggingConfig` / `LogSink` / `LogSinkKind` / `LogFormat` / `Rotation` / `LineQueue` /
 `Overflow`, `TracingConfig` / `ExportBatch`, `MetricsConfig` / `MetricsExporter` /
-`PrometheusConfig` / `PrometheusHistograms`, and `OtlpConfig` / `OtlpProtocol` / `OtlpTls` /
+`PrometheusConfig` / `PrometheusHistograms` / `OtlpMetricsConfig`, and `OtlpConfig` /
+`OtlpProtocol` / `OtlpTls` /
 `TlsRoots` / `ClientCert`. The runtime gate helpers (`metrics_enabled`,
 `set_metrics_enabled`) and the whole `observability_core` crate are re-exported, so a binary
 drives the hot-path gate through `observability` without a second dependency line.

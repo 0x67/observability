@@ -14,7 +14,8 @@ use std::{fs, time::Duration};
 
 use observability::{
     LogFormat, LogSink, LogSinkKind, LoggingConfig, MetricsConfig, MetricsExporter, OtlpConfig,
-    OtlpProtocol, PipelineConfig, Rotation, TracingConfig, init_metrics, init_pipeline,
+    OtlpMetricsConfig, OtlpProtocol, PipelineConfig, Rotation, TracingConfig, init_metrics,
+    init_pipeline,
 };
 
 #[test]
@@ -57,7 +58,7 @@ fn https_export_reaches_real_collector() {
     .expect("pipeline installs");
     let metrics = init_metrics(
         MetricsConfig {
-            exporter: MetricsExporter::Otlp,
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
         },
         Some(&otlp(OtlpProtocol::HttpProtobuf, endpoint)),
         "real-collector-test",

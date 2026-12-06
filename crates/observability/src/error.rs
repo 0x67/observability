@@ -99,6 +99,10 @@ pub enum MetricsError {
     Exporter(#[source] OtlpError),
     #[error("cannot spawn the metrics refresh thread")]
     Thread(#[source] std::io::Error),
+    #[error(
+        "histogram bound {value} at index {index} is not finite or not above the bound before it"
+    )]
+    HistogramBounds { index: usize, value: f64 },
 }
 
 /// Why an OTLP exporter could not be set up. Upstream errors are boxed, so no

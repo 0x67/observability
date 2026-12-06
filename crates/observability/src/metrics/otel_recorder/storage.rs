@@ -12,13 +12,19 @@ use super::{Description, Descriptions, histogram::OtelHistogram};
 /// Creates the OTel instrument for a key on its first registration.
 pub(super) struct OtelStorage {
     meter: Meter,
+    histogram_bounds: Vec<f64>,
     descriptions: Arc<Descriptions>,
 }
 
 impl OtelStorage {
-    pub(super) fn new(meter: Meter, descriptions: Arc<Descriptions>) -> Self {
+    pub(super) fn new(
+        meter: Meter,
+        histogram_bounds: Vec<f64>,
+        descriptions: Arc<Descriptions>,
+    ) -> Self {
         Self {
             meter,
+            histogram_bounds,
             descriptions,
         }
     }
@@ -75,7 +81,11 @@ impl Storage<Key> for OtelStorage {
     }
 
     fn histogram(&self, key: &Key) -> Self::Histogram {
-        let builder = self.meter.f64_histogram(key.name_shared().into_inner());
+        // the builder takes the bounds by value; this runs once per new key, never per record
+        let builder = self
+            .meter
+            .f64_histogram(key.name_shared().into_inner())
+            .with_boundaries(self.histogram_bounds.clone());
         let description = self
             .descriptions
             .get(key.name_shared(), MetricKind::Histogram);
