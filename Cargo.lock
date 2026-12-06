@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "observability"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "observability-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "hdrhistogram",
  "metrics",
