@@ -50,6 +50,7 @@ fn scrape_shows_buckets_service_label_and_expiry() {
             idle_timeout: Some(Duration::from_millis(300)),
             ..Default::default()
         }),
+        ..Default::default()
     };
     let _guard = init_metrics(cfg, None, SERVICE).expect("the recorder installs");
 

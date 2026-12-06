@@ -34,6 +34,7 @@ fn obs_guard_drop_inside_current_thread_runtime_delivers_final_batch() {
         },
         metrics: Some(MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         }),
     };
     let app = tokio::runtime::Builder::new_current_thread()

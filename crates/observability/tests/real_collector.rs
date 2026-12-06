@@ -59,6 +59,7 @@ fn https_export_reaches_real_collector() {
     let metrics = init_metrics(
         MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         },
         Some(&otlp(OtlpProtocol::HttpProtobuf, endpoint)),
         "real-collector-test",

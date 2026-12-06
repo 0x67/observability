@@ -16,6 +16,7 @@ fn unbindable_prometheus_address_maps_to_bind_and_leaves_gate_off() {
             bind: "192.0.2.1:0".parse().expect("valid socket address"),
             ..Default::default()
         }),
+        ..Default::default()
     };
 
     let result = init_metrics(cfg, None, "bind-error");

@@ -44,6 +44,7 @@ fn one_endpoint_sends_each_signal_to_its_path() {
         },
         metrics: Some(MetricsConfig {
             exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+            ..Default::default()
         }),
     };
 

@@ -57,6 +57,7 @@ fn grpc_exporter_build_logs_header_keys_without_values() {
     };
     let cfg = MetricsConfig {
         exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
+        ..Default::default()
     };
 
     let guard = tracing::subscriber::with_default(subscriber, || {
