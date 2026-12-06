@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/0x67/observability/compare/observability-core-v0.4.0...observability-core-v0.4.1) (2026-12-06)
+
+
+### Documentation
+
+* add tier guidance for published libraries ([#104](https://github.com/0x67/observability/issues/104)) ([971f1a9](https://github.com/0x67/observability/commit/971f1a9650e48970bc794e5bb4975789eda6a648))
+
 ## [0.4.0](https://github.com/0x67/observability/compare/observability-core-v0.3.1...observability-core-v0.4.0) (2026-12-05)
 
 
