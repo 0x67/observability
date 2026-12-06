@@ -5,6 +5,12 @@ The runtime metrics gate plus hot-path telemetry helpers. A dependency leaf: `me
 `tracing-subscriber`, so a feed receive loop can pull it without dragging in backend crates. All
 backend wiring lives one crate up, in [`observability`](../observability).
 
+The crate is distributed by git tag, not published to crates.io. It fits binaries and crates
+built in the same workspace or pinned to the same tag, since Cargo builds one copy per tag and
+each copy has its own gate. A library published for third parties defines its own gate instead:
+see
+[Published libraries](../../README.md#published-libraries).
+
 ## Why a separate crate
 
 The hot path writes only thread-local state. Its one shared read is the gate flag, which is

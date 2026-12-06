@@ -2,8 +2,10 @@
 
 Tracing and metrics backend wiring over [`observability-core`](../observability-core): a
 subscriber pipeline, a metrics recorder, and one shared OTLP config. This is where every heavy
-backend dependency lives, all feature-gated. Depend on this crate in a binary or service crate;
-depend on `observability-core` alone in a hot-path library.
+backend dependency lives, all feature-gated. Depend on this crate in a binary or service crate.
+A hot-path crate built with that binary, or pinned to the same tag, depends on
+`observability-core` alone. A library published for third parties defines its own gate instead:
+see [Published libraries](../../README.md#published-libraries).
 
 ## Two subsystems, one coupling
 

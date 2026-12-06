@@ -9,9 +9,16 @@ can pull the gate and helpers without dragging in `opentelemetry` or `tracing-su
 | [`observability-core`](crates/observability-core) | Runtime metrics gate + hot-path telemetry helpers. Dependency leaf. | `metrics`, `hdrhistogram`, optional `tokio` |
 | [`observability`](crates/observability) | Subscriber pipeline, metrics recorder, shared OTLP config. All backend wiring. | the core + `tracing`, `tracing-subscriber`, `opentelemetry` (feature-gated) |
 
-The rule of thumb: link `observability` in your binary or top-level service crate to bring
-up logging, tracing, and metrics; link only `observability-core` in a hot-path library that
-records latency and message counts but must stay free of backend crates.
+Which crate to depend on:
+
+1. In a binary or top-level service crate, link `observability` to bring up logging, tracing,
+   and metrics.
+2. Hot-path crates built in the same workspace as their binary, or pinned to the same tag, link
+   only `observability-core` for the gate and the thread-local helpers.
+3. Libraries published for third parties link neither. Both crates are distributed by git tag,
+   not published to crates.io, and Cargo builds one copy of `observability-core` per tag, so a
+   user on another tag would arm one copy of the gate and leave the library's copy dark. See
+   [Published libraries](#published-libraries).
 
 ## Features
 
@@ -95,7 +102,8 @@ runtime, which means the app does not need a tokio runtime for export, and an ap
 tokio does not share its executor with export. `init` returns `Err` for config the build cannot honor, such as
 tracing without `otlp` or an `https://` endpoint built without the `tls` feature.
 
-On a hot-path library that only records latency, depend on `observability-core` alone:
+In a hot-path crate built with its binary, or pinned to the same tag, depend on
+`observability-core` alone:
 
 ```rust
 use observability_core::{record_latency_ns, count_msg, merge_local};
@@ -108,6 +116,52 @@ record_latency_ns(t0.elapsed().as_nanos() as u64);
 
 // on a periodic worker tick, not every message
 merge_local();
+```
+
+## Published libraries
+
+A library published for third parties defines its runtime gate in its own code and records
+only through the `metrics` and `tracing` facades, which every recorder and subscriber
+implements. It gives up the `observability-core` helpers (`record_latency_ns`, `count_msg`,
+`merge_local`) and the `spawn_flusher` task, so it records each sample straight into a
+`metrics` histogram or counter.
+
+The library exposes a setter for its gate, and the binary calls it after `init` with whether
+a recorder installed. `init` arms the `observability-core` gate itself; the binary arms each
+library gate it links.
+
+```rust,no_run
+// in the published library
+pub mod telemetry {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ENABLED: AtomicBool = AtomicBool::new(false);
+
+    /// Turns the library's metrics on once the binary has a recorder installed.
+    pub fn set_enabled(on: bool) {
+        ENABLED.store(on, Ordering::Relaxed);
+    }
+
+    pub fn record_decode(seconds: f64) {
+        if ENABLED.load(Ordering::Relaxed) {
+            metrics::histogram!("feed.decode.seconds").record(seconds);
+        }
+    }
+}
+
+// in the binary
+use observability::{MetricsConfig, ObsConfig, PipelineError, init};
+
+fn main() -> Result<(), PipelineError> {
+    let guard = init(ObsConfig {
+        metrics: Some(MetricsConfig::default()),
+        ..Default::default()
+    })?;
+    telemetry::set_enabled(guard.metrics.is_some());
+
+    // run the service while `guard` is alive
+    Ok(())
+}
 ```
 
 ## Compatibility

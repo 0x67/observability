@@ -4,6 +4,8 @@ Two-crate observability lib, reusable by any Rust project. [[crates/observabilit
 
 `observability-core` depends only on `metrics` + `hdrhistogram` (+ optional `tokio` flusher), so a hot-path recv loop can pull it without dragging in `opentelemetry` or `tracing-subscriber`. All backend wiring lives one crate up, in `observability`.
 
+Both crates are distributed by git tag, not published to crates.io, and Cargo builds one copy of `observability-core` per tag, each with its own gate. The core fits binaries and crates built in the same workspace or pinned to the same tag. A library published for third parties defines its own gate, records through the `metrics` and `tracing` facades, and exposes a setter the binary calls after `init`.
+
 ## Two-subsystem split
 
 [[crates/observability/src/lib.rs#init]] brings up two subsystems that share nothing at runtime except one `OtlpConfig`.
