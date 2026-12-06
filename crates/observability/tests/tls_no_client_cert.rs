@@ -12,8 +12,8 @@ mod test_pki;
 use std::time::Duration;
 
 use observability::{
-    MetricsConfig, MetricsExporter, OtlpConfig, OtlpProtocol, OtlpTls, PipelineConfig,
-    TracingConfig, init_metrics, init_pipeline,
+    MetricsConfig, MetricsExporter, OtlpConfig, OtlpMetricsConfig, OtlpProtocol, OtlpTls,
+    PipelineConfig, TracingConfig, init_metrics, init_pipeline,
 };
 
 fn otlp(protocol: OtlpProtocol, endpoint: String, tls: OtlpTls) -> OtlpConfig {
@@ -50,7 +50,7 @@ fn export_without_client_cert_is_rejected() {
     .expect("pipeline installs");
     let metrics = init_metrics(
         MetricsConfig {
-            exporter: MetricsExporter::Otlp,
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
         },
         Some(&otlp(OtlpProtocol::HttpProtobuf, http_base, without_cert())),
         "tls-no-client-cert",

@@ -327,6 +327,10 @@ Constructing a `MetricsGuard` flips the `observability-core` gate on; dropping t
 
 `record(0.25)` and `record(0.75)` on a histogram labelled `venue=x` export one `f64` histogram point with count 2, sum 1.0, and the label as its only attribute.
 
+### Histogram exports the configured bounds
+
+A recorder built with bounds `[1e-7, 1e-6, 1e-5]` exports a histogram point with those bounds, and one `record(5e-7)` counts in the second bucket, `(1e-7, 1e-6]`. Without `with_boundaries` the point has the SDK default bounds and the test fails.
+
 ### Described gauge exports UCUM unit and text
 
 `describe_gauge!` with `Unit::Seconds` and `"p99 window"` before the gauge's first use exports unit `s` and that description, through the observable instrument builder.
@@ -614,6 +618,12 @@ Tracing over HTTP to `http://exa mple:4318` returns `PipelineError::Exporter` wi
 ### OTLP metrics with invalid endpoint returns exporter error
 
 `init_metrics` with the OTLP exporter over gRPC to `http://exa mple:4317` returns `MetricsError::Exporter(OtlpError::Build(_))` and leaves the metrics gate off.
+
+### Invalid OTLP histogram bounds fail before the OTLP config check
+
+`init_metrics` with OTLP bounds `[1.0, NaN]` returns `MetricsError::HistogramBounds` at index 1 with a NaN value, and `[2.0, 1.0]` returns it at index 1 with value 1.0.
+
+Both calls pass no `OtlpConfig`, which returns `MetricsError::Install` when the bounds check does not run first. The metrics gate is off after both calls.
 
 ### Endpoint with credentials returns exporter error without the secret
 

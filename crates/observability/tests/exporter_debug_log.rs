@@ -7,7 +7,9 @@ use std::{
     time::Duration,
 };
 
-use observability::{MetricsConfig, MetricsExporter, OtlpConfig, OtlpProtocol, init_metrics};
+use observability::{
+    MetricsConfig, MetricsExporter, OtlpConfig, OtlpMetricsConfig, OtlpProtocol, init_metrics,
+};
 use tracing::Level;
 
 /// In-memory sink for the fmt layer's output.
@@ -54,7 +56,7 @@ fn grpc_exporter_build_logs_header_keys_without_values() {
         ..Default::default()
     };
     let cfg = MetricsConfig {
-        exporter: MetricsExporter::Otlp,
+        exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
     };
 
     let guard = tracing::subscriber::with_default(subscriber, || {

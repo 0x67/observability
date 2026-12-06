@@ -8,14 +8,20 @@ use opentelemetry_sdk::metrics::{
 };
 
 use super::OtelRecorder;
+use crate::config::OtlpMetricsConfig;
 
-/// Records through an `OtelRecorder` on a fresh provider and returns one flush's export.
+/// Records through an `OtelRecorder` with the default histogram bounds on a fresh provider and
+/// returns one flush's export.
 fn export(record: impl FnOnce()) -> Vec<ResourceMetrics> {
+    export_with_bounds(OtlpMetricsConfig::default().histogram_bounds, record)
+}
+
+fn export_with_bounds(histogram_bounds: Vec<f64>, record: impl FnOnce()) -> Vec<ResourceMetrics> {
     let exporter = InMemoryMetricExporter::default();
     let provider = SdkMeterProvider::builder()
         .with_periodic_exporter(exporter.clone())
         .build();
-    let recorder = OtelRecorder::new(provider.meter("observability"));
+    let recorder = OtelRecorder::new(provider.meter("observability"), histogram_bounds);
 
     with_local_recorder(&recorder, record);
     provider.force_flush().expect("in-memory flush succeeds");
@@ -119,6 +125,31 @@ fn histogram_reports_count_and_sum() {
         })
         .collect();
     assert_eq!(points, [(2, 1.0, vec![KeyValue::new("venue", "x")])]);
+}
+
+// @lat: [[tests#OTLP metrics recorder#Histogram exports the configured bounds]]
+#[test]
+fn histogram_exports_the_configured_bounds() {
+    let exported = export_with_bounds(vec![1e-7, 1e-6, 1e-5], || {
+        histogram!("stage.seconds").record(5e-7);
+    });
+
+    let AggregatedMetrics::F64(MetricData::Histogram(histogram)) =
+        only_metric(&exported, "stage.seconds").data()
+    else {
+        panic!("stage.seconds is not an f64 histogram");
+    };
+    let points: Vec<_> = histogram
+        .data_points()
+        .map(|point| {
+            (
+                point.bounds().collect::<Vec<_>>(),
+                point.bucket_counts().collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    // 5e-7 falls in the second bucket, (1e-7, 1e-6]
+    assert_eq!(points, [(vec![1e-7, 1e-6, 1e-5], vec![0, 1, 0, 0])]);
 }
 
 // @lat: [[tests#OTLP metrics recorder#Described gauge exports UCUM unit and text]]

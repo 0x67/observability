@@ -8,8 +8,8 @@ mod http_collector;
 use std::time::Duration;
 
 use observability::{
-    MetricsConfig, MetricsExporter, ObsConfig, OtlpConfig, OtlpProtocol, PipelineConfig,
-    TracingConfig, init,
+    MetricsConfig, MetricsExporter, ObsConfig, OtlpConfig, OtlpMetricsConfig, OtlpProtocol,
+    PipelineConfig, TracingConfig, init,
 };
 
 // @lat: [[tests#Guard drop#ObsGuard drop inside async context delivers over HTTP]]
@@ -33,7 +33,7 @@ fn obs_guard_drop_inside_async_context_delivers_over_http() {
             panic_hook: true,
         },
         metrics: Some(MetricsConfig {
-            exporter: MetricsExporter::Otlp,
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
         }),
     };
     let app = tokio::runtime::Builder::new_multi_thread()

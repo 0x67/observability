@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use observability::{
     LogFormat, LogSink, LogSinkKind, LoggingConfig, MetricsConfig, MetricsExporter, ObsConfig,
-    OtlpConfig, OtlpProtocol, PipelineConfig, TracingConfig, init,
+    OtlpConfig, OtlpMetricsConfig, OtlpProtocol, PipelineConfig, TracingConfig, init,
 };
 
 const SERVICE: &str = "signal-paths-probe";
@@ -43,7 +43,7 @@ fn one_endpoint_sends_each_signal_to_its_path() {
             panic_hook: true,
         },
         metrics: Some(MetricsConfig {
-            exporter: MetricsExporter::Otlp,
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
         }),
     };
 

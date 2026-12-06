@@ -12,8 +12,8 @@ mod test_pki;
 use std::time::Duration;
 
 use observability::{
-    MetricsConfig, MetricsExporter, OtlpConfig, OtlpProtocol, OtlpTls, PipelineConfig, TlsRoots,
-    TracingConfig, init_metrics, init_pipeline,
+    MetricsConfig, MetricsExporter, OtlpConfig, OtlpMetricsConfig, OtlpProtocol, OtlpTls,
+    PipelineConfig, TlsRoots, TracingConfig, init_metrics, init_pipeline,
 };
 
 fn otlp(protocol: OtlpProtocol, endpoint: String, tls: OtlpTls) -> OtlpConfig {
@@ -50,7 +50,7 @@ fn platform_verifier_with_extra_root_exports_on_both_transports() {
     .expect("pipeline installs");
     let metrics = init_metrics(
         MetricsConfig {
-            exporter: MetricsExporter::Otlp,
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig::default()),
         },
         Some(&otlp(OtlpProtocol::HttpProtobuf, http_base, platform())),
         "tls-platform",
