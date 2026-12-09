@@ -9,7 +9,7 @@ use std::{
 };
 
 use observability_core::{
-    LatencyWindow, SAMPLE_1_IN_8192, count_msg, drain_into, merge_local, metrics_enabled,
+    SAMPLE_1_IN_8192, Stage, StageWindows, count_msg, drain_into, merge_local, metrics_enabled,
     record_latency_ns, set_metrics_enabled, should_sample, take_count,
 };
 
@@ -54,27 +54,35 @@ fn allocs() -> usize {
     ALLOCS.with(Cell::get)
 }
 
+static DECODE: Stage = Stage::new("decode");
+static QUEUE: Stage = Stage::new("queue");
+
 // @lat: [[tests#Hot-path allocation#Steady-state hot path does not allocate]]
 #[test]
 fn steady_state_hot_path_does_not_allocate() {
     set_metrics_enabled(true);
-    let mut window = LatencyWindow::default();
+    let mut windows = StageWindows::default();
 
-    // the first record allocates this thread's histogram and the first merge registers its slot
-    record_latency_ns(1_000);
-    count_msg();
+    // a stage's first use grows this thread's state and allocates its histogram, the first merge
+    // registers the slot, and the first drain adds a window per stage
+    for stage in [&DECODE, &QUEUE] {
+        record_latency_ns(stage, 1_000);
+        count_msg(stage);
+    }
     merge_local();
-    let _ = drain_into(&mut window);
+    drain_into(&mut windows);
 
     let before = allocs();
     for i in 0..10_000u64 {
         black_box(metrics_enabled());
-        record_latency_ns(black_box(1_000 + i));
-        count_msg();
-        black_box(take_count());
+        for stage in [&DECODE, &QUEUE] {
+            record_latency_ns(stage, black_box(1_000 + i));
+            count_msg(stage);
+            black_box(take_count(stage));
+        }
         black_box(should_sample(black_box(SAMPLE_1_IN_8192)));
         merge_local();
-        black_box(drain_into(&mut window));
+        drain_into(&mut windows);
     }
     assert_eq!(
         allocs() - before,

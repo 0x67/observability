@@ -1,4 +1,5 @@
-//! Optional tokio flusher: publishes one latency window per interval through the `metrics` API.
+//! Optional tokio flusher: publishes each stage's latency window and message count once per
+//! interval through the `metrics` API.
 
 use std::{
     error::Error,
@@ -11,7 +12,7 @@ use hdrhistogram::Histogram;
 use metrics::{Counter, Gauge, Unit};
 use tokio::{runtime::Handle, task::JoinHandle, time::MissedTickBehavior};
 
-use crate::handoff::{LatencyWindow, drain_into};
+use crate::handoff::{StageWindows, drain_into};
 
 /// Set while a [`Flusher`] is alive, so two loops never split one stream of drains.
 static FLUSHER_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -57,12 +58,14 @@ impl Drop for Flusher {
     }
 }
 
-/// Start a task that drains every slot once per `interval` and publishes the window.
+/// Start a task that drains every slot once per `interval` and publishes each stage's window.
 ///
-/// Each tick adds the drained message count to the `msgs_name` counter and sets five gauges:
-/// `{latency_name}.p50`, `.p99`, `.p999`, and `.max` in seconds, and `.samples`, the window's
-/// sample count. An empty window sets `.samples` to 0 and leaves the other four unchanged.
-/// Set `interval` to the scrape or export interval, so each scrape sees one whole window.
+/// Each tick publishes every stage that any thread has used, labelled `stage` with
+/// [`Stage::name`](crate::Stage::name). It adds the stage's drained message count to the
+/// `msgs_name` counter and sets five gauges: `{latency_name}.p50`, `.p99`, `.p999`, and `.max` in
+/// seconds, and `.samples`, the window's sample count. An empty window sets `.samples` to 0 and
+/// leaves the other four unchanged. Set `interval` to the scrape or export interval, so each
+/// scrape sees one whole window.
 ///
 /// With `bucket_bounds` in seconds, such as [`DEFAULT_BUCKETS_SECONDS`](crate::DEFAULT_BUCKETS_SECONDS),
 /// each tick also adds the window to cumulative counters in the Prometheus histogram layout:
@@ -72,9 +75,9 @@ impl Drop for Flusher {
 /// histogram bucket holds. With `&[]` the flusher publishes only the series above.
 ///
 /// Call it after the global `metrics` recorder is installed (for example after
-/// `observability::init`): the metric handles are built once, here, and handles built before
-/// the install are no-ops. Worker threads must call `merge_local` on their own tick, since a
-/// drain only sees data already handed off.
+/// `observability::init`): the metric names are described here, and the task builds a stage's
+/// handles on the first tick that sees the stage. Worker threads must call `merge_local` on their
+/// own tick, since a drain only sees data already handed off.
 ///
 /// # Errors
 ///
@@ -104,28 +107,124 @@ pub fn spawn_flusher(
         return Err(FlusherError::AlreadyRunning);
     }
 
-    let gauges = WindowGauges::register(latency_name);
-    let mut buckets = (!bounds_ns.is_empty())
-        .then(|| WindowBuckets::register(latency_name, bounds_ns, bucket_bounds));
-    let msgs = metrics::counter!(msgs_name);
+    let mut series = Series::describe(latency_name, msgs_name, bounds_ns, bucket_bounds);
     let task = runtime.spawn(async move {
-        let mut window = LatencyWindow::default();
+        let mut windows = StageWindows::default();
         // the first tick completes at once; skip it so every window spans a whole interval
         tick.tick().await;
         loop {
             tick.tick().await;
-            msgs.increment(drain_into(&mut window));
-            gauges.publish(window.histogram());
-            if let Some(buckets) = &mut buckets {
-                buckets.publish(window.histogram());
-            }
+            drain_into(&mut windows);
+            series.publish(&windows);
         }
     });
 
     Ok(Flusher { task })
 }
 
-/// Gauge handles for one latency window, built once so a tick formats no names.
+/// The flusher's series for every stage it has seen.
+struct Series {
+    latency_name: &'static str,
+    msgs_name: &'static str,
+    // None without bucket bounds
+    bounds: Option<Bounds>,
+    // index = stage id
+    stages: Vec<StageSeries>,
+}
+
+impl Series {
+    /// Describes every metric name once, before any stage has handles.
+    fn describe(
+        latency_name: &'static str,
+        msgs_name: &'static str,
+        bounds_ns: Box<[u64]>,
+        bounds: &[f64],
+    ) -> Self {
+        WindowGauges::describe(latency_name);
+        let bounds = (!bounds_ns.is_empty()).then(|| {
+            WindowBuckets::describe(latency_name);
+            let le = bounds
+                .iter()
+                .map(f64::to_string)
+                .chain(std::iter::once("+Inf".to_owned()))
+                .collect();
+            Bounds { ns: bounds_ns, le }
+        });
+        Self {
+            latency_name,
+            msgs_name,
+            bounds,
+            stages: Vec::new(),
+        }
+    }
+
+    fn publish(&mut self, windows: &StageWindows) {
+        // a window lists every stage in id order, so a new stage is always past the known ones
+        for window in windows.iter().skip(self.stages.len()) {
+            let stage = window.stage();
+            self.stages.push(StageSeries {
+                msgs: metrics::counter!(self.msgs_name, "stage" => stage),
+                gauges: WindowGauges::register(self.latency_name, stage),
+                buckets: self.bounds.as_ref().map(|bounds| {
+                    WindowBuckets::register(self.latency_name, stage, bounds.ns.clone(), &bounds.le)
+                }),
+            });
+        }
+
+        for (series, window) in self.stages.iter_mut().zip(windows.iter()) {
+            series.msgs.increment(window.msgs());
+            series.gauges.publish(window.histogram());
+            if let Some(buckets) = &mut series.buckets {
+                buckets.publish(window.histogram());
+            }
+        }
+    }
+}
+
+/// Bucket bounds in nanoseconds and their `le` label values, formatted once at spawn.
+struct Bounds {
+    ns: Box<[u64]>,
+    // each bound, then `+Inf`
+    le: Box<[String]>,
+}
+
+/// One stage's handles, built once so a tick formats no names.
+struct StageSeries {
+    msgs: Counter,
+    gauges: WindowGauges,
+    buckets: Option<WindowBuckets>,
+}
+
+/// Suffix, unit, and description of each window gauge, in `WindowGauges` field order.
+const GAUGES: [(&str, Unit, &str); 5] = [
+    (
+        "p50",
+        Unit::Seconds,
+        "median latency in the last flusher window",
+    ),
+    (
+        "p99",
+        Unit::Seconds,
+        "99th percentile latency in the last flusher window",
+    ),
+    (
+        "p999",
+        Unit::Seconds,
+        "99.9th percentile latency in the last flusher window",
+    ),
+    (
+        "max",
+        Unit::Seconds,
+        "highest latency in the last flusher window",
+    ),
+    (
+        "samples",
+        Unit::Count,
+        "latency samples in the last flusher window",
+    ),
+];
+
+/// Gauge handles for one stage's latency window.
 struct WindowGauges {
     p50: Gauge,
     p99: Gauge,
@@ -135,38 +234,21 @@ struct WindowGauges {
 }
 
 impl WindowGauges {
-    fn register(name: &'static str) -> Self {
-        let gauge = |suffix: &str, unit: Unit, description: &'static str| {
-            let key = format!("{name}.{suffix}");
-            metrics::describe_gauge!(key.clone(), unit, description);
-            metrics::gauge!(key)
-        };
+    fn describe(name: &'static str) {
+        for (suffix, unit, description) in GAUGES {
+            metrics::describe_gauge!(format!("{name}.{suffix}"), unit, description);
+        }
+    }
+
+    fn register(name: &'static str, stage: &'static str) -> Self {
+        let [p50, p99, p999, max, samples] = GAUGES
+            .map(|(suffix, _, _)| metrics::gauge!(format!("{name}.{suffix}"), "stage" => stage));
         Self {
-            p50: gauge(
-                "p50",
-                Unit::Seconds,
-                "median latency in the last flusher window",
-            ),
-            p99: gauge(
-                "p99",
-                Unit::Seconds,
-                "99th percentile latency in the last flusher window",
-            ),
-            p999: gauge(
-                "p999",
-                Unit::Seconds,
-                "99.9th percentile latency in the last flusher window",
-            ),
-            max: gauge(
-                "max",
-                Unit::Seconds,
-                "highest latency in the last flusher window",
-            ),
-            samples: gauge(
-                "samples",
-                Unit::Count,
-                "latency samples in the last flusher window",
-            ),
+            p50,
+            p99,
+            p999,
+            max,
+            samples,
         }
     }
 
@@ -184,8 +266,8 @@ impl WindowGauges {
     }
 }
 
-/// Cumulative counters for one latency histogram in the Prometheus bucket layout, built once
-/// so a tick neither formats names nor allocates.
+/// Cumulative counters for one stage's latency histogram in the Prometheus bucket layout, built
+/// once so a tick neither formats names nor allocates.
 struct WindowBuckets {
     bounds_ns: Box<[u64]>,
     // one per bound, then `le="+Inf"`
@@ -197,38 +279,41 @@ struct WindowBuckets {
 }
 
 impl WindowBuckets {
-    fn register(name: &'static str, bounds_ns: Box<[u64]>, bounds: &[f64]) -> Self {
-        let bucket = format!("{name}.bucket");
+    fn describe(name: &'static str) {
         metrics::describe_counter!(
-            bucket.clone(),
+            format!("{name}.bucket"),
             Unit::Count,
             "latency samples at or below the `le` bound, across flusher windows"
         );
-        let buckets = bounds
+        metrics::describe_counter!(
+            format!("{name}.count"),
+            Unit::Count,
+            "latency samples across flusher windows"
+        );
+        metrics::describe_counter!(
+            format!("{name}.sum"),
+            Unit::Nanoseconds,
+            "sum of latency samples across flusher windows"
+        );
+    }
+
+    fn register(
+        name: &'static str,
+        stage: &'static str,
+        bounds_ns: Box<[u64]>,
+        le: &[String],
+    ) -> Self {
+        let bucket = format!("{name}.bucket");
+        let buckets = le
             .iter()
-            .map(f64::to_string)
-            .chain(std::iter::once("+Inf".to_owned()))
-            .map(|le| metrics::counter!(bucket.clone(), "le" => le))
+            .map(|le| metrics::counter!(bucket.clone(), "stage" => stage, "le" => le.clone()))
             .collect();
-        let counter = |suffix: &str, unit: Unit, description: &'static str| {
-            let key = format!("{name}.{suffix}");
-            metrics::describe_counter!(key.clone(), unit, description);
-            metrics::counter!(key)
-        };
         Self {
             scratch: vec![0; bounds_ns.len() + 1].into_boxed_slice(),
             bounds_ns,
             buckets,
-            count: counter(
-                "count",
-                Unit::Count,
-                "latency samples across flusher windows",
-            ),
-            sum_ns: counter(
-                "sum",
-                Unit::Nanoseconds,
-                "sum of latency samples across flusher windows",
-            ),
+            count: metrics::counter!(format!("{name}.count"), "stage" => stage),
+            sum_ns: metrics::counter!(format!("{name}.sum"), "stage" => stage),
         }
     }
 

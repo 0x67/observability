@@ -28,31 +28,63 @@ Off gate: `timer()` must not read the clock or capture a metric name, no `Instan
 
 `should_sample(mask)` samples true on a thread's very first call regardless of the sampler's internal counter start value, then again exactly once per `mask + 1` consecutive calls, never twice within one period.
 
+## Stages
+
+Each test uses its own stage names, because stage ids live for the whole process. The tests that drain hold `TEST_STATE`, because the slot registry is process-wide.
+
+### Two stages drain into separate windows
+
+A thread records three 1,000 ns samples and three messages on one stage, and one 2 ms sample and one message on another, then merges. The drain gives each stage its own window with exactly its own samples and count.
+
+### take_count resets only its stage
+
+A thread counts four messages on each of two stages. `take_count` on the first returns 4 and then 0, and `take_count` on the second still returns 4.
+
+### Stages with one name share a window
+
+Two `Stage` statics named alike get the same id. A sample recorded through one and a message counted through the other go into one window.
+
+### Concurrent first use gets one id
+
+Eight threads released by one `Barrier` all call `Stage::id` on a new stage. They all get the same id, and the stage name list holds the name once.
+
+### Exit hands off every stage
+
+A thread records on one stage and counts two messages on another, then exits without merging. The next drain finds the sample and both messages, and leaves no slot behind.
+
+### Unused stage has no window
+
+`StageWindows::get` and `take_count` on a stage no thread has used return `None` and 0. A later drain still has no window for it, so neither call registered the stage.
+
+### Drain during stage registration loses nothing
+
+One thread drains in a loop while 4 threads each register 50 new stages, counting one message on each and merging. Every thread finishes, the final drain has a window for all 200 stages, and the counts across all drains add up to 200.
+
 ## Per-thread message counting
 
-`count_msg`/`take_count` track a per-thread `Cell<u64>`, never a shared atomic, so the hot path never pays a cross-core cache line bounce.
+`count_msg`/`take_count` keep a plain per-thread `u64` per stage, never a shared atomic, so the hot path never pays a cross-core cache line bounce.
 
 ### take_count reads then resets
 
-Reading via `take_count` returns the accumulated count and resets the thread-local counter to zero in the same call; a second read immediately after returns zero.
+Reading via `take_count` returns the stage's accumulated count and resets it to zero in the same call; a second read immediately after returns zero.
 
 ## Cross-thread histogram and count aggregation
 
-`merge_local` hands a thread's local `hdrhistogram` and message count to its shared slot; `drain_into` resets a caller-owned window, folds every slot into it, and returns the message count.
+`merge_local` hands a thread's per-stage `hdrhistogram` and message count to its shared slot; `drain_into` resets caller-owned windows and folds every slot into them, one window per stage. Each test here uses one stage.
 
 ### merge_local and drain_into aggregate across threads with clamp
 
 A worker's recorded latencies, plus one sample above the 60s bound, merge via `merge_local`; `drain_into` on another thread sums them with the tail sample clamped into range.
 
-The same drain returns the worker's message count, proving latency and count hand off together on one `merge_local` tick.
+The same window contains the worker's message count, proving latency and count hand off together on one `merge_local` tick.
 
 ### Window has two sigfig bounds
 
-A default `LatencyWindow` covers 1 ns to 60 s at 2 significant figures, which hdrhistogram stores in 3,840 counts (30,720 bytes). The test pins that footprint, the same for every per-thread and slot histogram.
+A stage's window covers 1 ns to 60 s at 2 significant figures, which hdrhistogram stores in 3,840 counts (30,720 bytes). The test pins that footprint, the same for every per-thread and slot histogram.
 
 ### Drain resets the window before filling
 
-Ten 1,000 ns samples drain into a window. Three 2,000 ns samples then drain into the same window, which afterwards holds exactly those three and no 1,000 ns sample.
+Ten 1,000 ns samples and ten messages drain into a window. Three 2,000 ns samples then drain into the same window, which afterwards contains exactly those three, no 1,000 ns sample, and a count of 0.
 
 ## Slot retirement
 
@@ -68,11 +100,11 @@ A thread that records, merges, and stays alive keeps its slot across a drain. Af
 
 ### Exit hands off unmerged samples
 
-20 threads each record three samples and count five messages without ever merging, then exit. The next drain returns all 60 samples and 100 messages and leaves no slot behind.
+20 threads each record three samples and count five messages without ever merging, then exit. The next drain finds all 60 samples and 100 messages and leaves no slot behind.
 
 ### Count-only thread hands off at exit
 
-A thread counts three messages and exits without recording or merging. The next drain returns a message count of 3 and leaves no slot behind.
+A thread counts three messages and exits without recording or merging. The next drain finds a message count of 3 and leaves no slot behind.
 
 ### Idle merge registers no slot
 
@@ -80,7 +112,7 @@ A thread that never records or counts calls `merge_local` three times. No slot i
 
 ### Count-only merge registers a slot
 
-A thread that counts one message and merges registers exactly one slot. The next drain returns a message count of 1 and an empty window.
+A thread that counts one message and merges registers exactly one slot. The next drain finds a message count of 1 and no samples.
 
 ### Record after teardown does not panic
 
@@ -88,17 +120,31 @@ A thread-local destructor that runs after the core's thread-local state is gone 
 
 ## Tokio flusher
 
-Flusher tests run a current-thread runtime with paused time and read metrics from a `DebuggingRecorder` set with `metrics::with_local_recorder`. They hold `TEST_STATE`, because the slots and the running flag are process-wide.
+Flusher tests run a current-thread runtime with paused time and read metrics from a `DebuggingRecorder` set with `metrics::with_local_recorder` around the spawn and each tick. They read each series by its `stage` label and hold `TEST_STATE`.
 
 ### Publishes window quantiles in seconds
 
 A worker records 100 samples of 1 ms, one of 50 ms, and 7 messages, merges, and exits. One 10 s window later, the gauges report those values in seconds.
 
-`lat.p50` is within 1% of 0.001, `lat.max` within 1% of 0.05, `lat.samples` is 101, and `msgs` is 7. `lat.p99` is described with `Unit::Seconds` and `lat.samples` with `Unit::Count`. A second window of ten 2 ms samples moves `lat.p50` to within 1% of 0.002 through the same handles.
+`lat.p50` is within 1% of 0.001, `lat.max` within 1% of 0.05, `lat.samples` is 101, and `msgs` is 7, each labelled with the stage. `lat.p99` is described with `Unit::Seconds` and `lat.samples` with `Unit::Count`. A second window of ten 2 ms samples moves `lat.p50` to within 1% of 0.002 through the same handles.
 
 ### Empty window keeps last quantiles
 
 After the first window above, a window with no samples sets `lat.samples` to 0 and leaves `lat.p50` within 1% of 0.001.
+
+### Two stages publish separate series
+
+One window with four 1 ms samples and four messages on one stage and one 20 ms sample and one message on another publishes `lat.p50`, `lat.samples`, and `msgs` for each stage under its own `stage` label.
+
+### Idle stage keeps its quantiles beside a busy stage
+
+Both stages record 1 ms in the first window. In the second, the busy stage records 5 ms and the idle stage records nothing.
+
+After the second, the idle stage's `lat.samples` is 0 with `lat.p50` still near 0.001, and the busy stage's `lat.p50` is near 0.005.
+
+### New stage gets series on its first tick
+
+A stage first used after the flusher has published another stage has no series on that tick. On the tick after its first use it has `msgs` 1 and `lat.p50` near 0.003.
 
 ### Spawn outside a runtime returns NoRuntime
 
@@ -110,7 +156,7 @@ While the first `Flusher` is alive, a second `spawn_flusher` returns `FlusherErr
 
 ### Dropping the handle allows a respawn
 
-After the `Flusher` is dropped, a worker merges one sample and one message, and 30 s of paused time pass without the `msgs` counter moving. A new `spawn_flusher` then succeeds.
+After the `Flusher` is dropped, a worker merges one sample and one message, and 30 s of paused time pass without a `msgs` series for that stage appearing. A new `spawn_flusher` then succeeds.
 
 ### Zero interval is refused
 
@@ -120,7 +166,7 @@ After the `Flusher` is dropped, a worker merges one sample and one message, and 
 
 With `DEFAULT_BUCKETS_SECONDS`, one window of 100 samples of 1 ms, 10 of 20 ms, and one of 3 s gives the cumulative `le` counts the Prometheus layout expects.
 
-`le` reads `0.005` 100, `0.01` 100, `0.025` to `2.5` 110, `5` and `10` 111, and `+Inf` 111, with no other `le` series; the labels match `prometheus_text.txt`. `lat.count` is 111, and `lat.sum` is within 1% of 3.3e9 and described with `Unit::Nanoseconds`.
+Each `lat.bucket` series has the labels `stage` and `le`. `le` reads `0.005` 100, `0.01` 100, `0.025` to `2.5` 110, `5` and `10` 111, and `+Inf` 111, with no other `le` series for the stage; the labels match `prometheus_text.txt`. `lat.count` is 111, and `lat.sum` is within 1% of 3.3e9 and described with `Unit::Nanoseconds`.
 
 ### Bucket counters add across windows
 
@@ -136,7 +182,7 @@ After the window above, a window with no samples leaves every `le` counter, `lat
 
 ### No bounds registers base series only
 
-A flusher started with `&[]` registers exactly `lat.p50`, `lat.p99`, `lat.p999`, `lat.max`, `lat.samples`, and `msgs`, and no `.bucket`, `.count`, or `.sum` series.
+With a flusher started with `&[]`, one window of a stage registers exactly `lat.p50`, `lat.p99`, `lat.p999`, `lat.max`, `lat.samples`, and `msgs` for that stage, and no `.bucket`, `.count`, or `.sum` series.
 
 ## Hot-path allocation
 
@@ -144,7 +190,9 @@ A flusher started with `&[]` registers exactly `lat.p50`, `lat.p99`, `lat.p999`,
 
 ### Steady-state hot path does not allocate
 
-After one warm-up record, merge, and drain, 10,000 rounds of `metrics_enabled`, `record_latency_ns`, `count_msg`, `take_count`, `should_sample`, `merge_local`, and `drain_into` into one reused window don't call the allocator once.
+After a warm-up record and count on each of two stages, a merge, and a drain, 10,000 rounds of the hot-path calls on both stages don't call the allocator once.
+
+Each round runs `metrics_enabled`, then `record_latency_ns`, `count_msg`, and `take_count` on both stages, then `should_sample`, `merge_local`, and `drain_into` into reused windows.
 
 ## Config defaults
 
