@@ -5,11 +5,16 @@
 //! one clock tick still gets a number. These are service times with no offered rate, so no
 //! coordinated-omission correction applies.
 //!
+//! The rows without a stage count record into one stage, as the key-less API did. The rows marked
+//! 8 stages spread the same calls over eight stages in turn, and run after the 1-stage rows so the
+//! main thread holds only one stage while those run.
+//!
 //! Run: `cargo bench -p observability-core --bench hot_path`.
 
 use std::{
     hint::black_box,
     process::Command,
+    slice,
     sync::{
         atomic::{Ordering, compiler_fence},
         mpsc,
@@ -29,8 +34,20 @@ const NS_BATCH: u32 = 1_000;
 const CHURN_ROUNDS: usize = 40;
 const CHURN_THREADS: usize = 50;
 
-/// The one stage every row records into, so the rows stay comparable with the key-less API.
+/// The stage the 1-stage rows record into, so they stay comparable with the key-less API.
 static BENCH: Stage = Stage::new("bench");
+
+/// The stages the 8-stage rows record into in turn.
+static EIGHT: [Stage; 8] = [
+    Stage::new("bench-0"),
+    Stage::new("bench-1"),
+    Stage::new("bench-2"),
+    Stage::new("bench-3"),
+    Stage::new("bench-4"),
+    Stage::new("bench-5"),
+    Stage::new("bench-6"),
+    Stage::new("bench-7"),
+];
 
 fn main() {
     set_metrics_enabled(true);
@@ -53,13 +70,21 @@ fn main() {
 
     // drain rows run first, so the main thread holds no slot and each row sees exactly n slots
     let mut windows = StageWindows::default();
-    let mut pool = HelperPool::new();
-    for slots in [1, 8, 64] {
-        pool.grow_to(slots);
-        let hist = measure(1, || pool.fill(), || drain_into(&mut windows));
-        print_row(&format!("drain, {slots} live slots"), 1, &hist);
+    let sets: [(&'static [Stage], &str); 2] = [
+        (slice::from_ref(&BENCH), "live slots"),
+        (&EIGHT, "slots x 8 stages"),
+    ];
+    for (stages, label) in sets {
+        let mut pool = HelperPool::new(stages);
+        for slots in [1, 8, 64] {
+            pool.grow_to(slots);
+            let hist = measure(1, || pool.fill(), || drain_into(&mut windows));
+            print_row(&format!("drain, {slots} {label}"), 1, &hist);
+        }
+        pool.stop();
+        // removes the stopped helpers' retired slots before the next rows
+        drain_into(&mut windows);
     }
-    pool.stop();
 
     let hist = measure(
         NS_BATCH,
@@ -110,6 +135,42 @@ fn main() {
         &measure(1, || record_latency_ns(&BENCH, 1_000), merge_local),
     );
 
+    let hist = measure(
+        NS_BATCH,
+        || {},
+        || {
+            i = i.wrapping_add(1);
+            record_latency_ns(&EIGHT[(i & 7) as usize], black_box(1_000 + (i & 1023)));
+        },
+    );
+    print_row("record_latency_ns, 8 stages", NS_BATCH, &hist);
+
+    let hist = measure(
+        NS_BATCH,
+        || {},
+        || {
+            i = i.wrapping_add(1);
+            count_msg(&EIGHT[(i & 7) as usize]);
+            compiler_fence(Ordering::SeqCst);
+        },
+    );
+    print_row("count_msg, 8 stages", NS_BATCH, &hist);
+
+    merge_local();
+    print_row(
+        "merge_local, 8 pending",
+        1,
+        &measure(
+            1,
+            || {
+                for stage in &EIGHT {
+                    record_latency_ns(stage, 1_000);
+                }
+            },
+            merge_local,
+        ),
+    );
+
     churn(&mut windows);
 }
 
@@ -150,15 +211,18 @@ fn print_row(name: &str, batch: u32, hist: &Histogram<u64>) {
 
 /// Threads that each own one slot and refill it on request, so a drain sees live data.
 struct HelperPool {
+    // each fill records one sample into every one of these
+    stages: &'static [Stage],
     helpers: Vec<(mpsc::Sender<()>, JoinHandle<()>)>,
     ack_tx: mpsc::Sender<()>,
     ack_rx: mpsc::Receiver<()>,
 }
 
 impl HelperPool {
-    fn new() -> Self {
+    fn new(stages: &'static [Stage]) -> Self {
         let (ack_tx, ack_rx) = mpsc::channel();
         Self {
+            stages,
             helpers: Vec::new(),
             ack_tx,
             ack_rx,
@@ -169,9 +233,12 @@ impl HelperPool {
         while self.helpers.len() < n {
             let (tx, rx) = mpsc::channel::<()>();
             let ack = self.ack_tx.clone();
+            let stages = self.stages;
             let handle = thread::spawn(move || {
                 while rx.recv().is_ok() {
-                    record_latency_ns(&BENCH, 1_000);
+                    for stage in stages {
+                        record_latency_ns(stage, 1_000);
+                    }
                     merge_local();
                     ack.send(())
                         .expect("bench main thread outlives its helpers");
