@@ -293,7 +293,8 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
    For delivery across an outage, run an OTel Collector agent next to the service and point the
    crate at it. [`docs/otel-collector-agent.yaml`](docs/otel-collector-agent.yaml) keeps the
    exporter queue and the `filelog` offsets on disk through the `file_storage` extension, and
-   retries failed exports:
+   retries failed exports. It also collects the host's CPU, memory, load, filesystem, disk, and
+   network metrics, and adds the OS host name as `host.name` to every signal that has none:
 
    ```yaml
    # A collector agent next to the service: it keeps the export queue and the log file offsets on
@@ -320,6 +321,25 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
        storage: file_storage
        operators:
          - type: json_parser
+     # host CPU, memory, load, filesystem, disk, and network; in a container it needs the host's
+     # root filesystem mounted and `root_path` set
+     hostmetrics:
+       collection_interval: 30s
+       scrapers:
+         cpu: {}
+         memory: {}
+         load: {}
+         filesystem: {}
+         disk: {}
+         network: {}
+
+   processors:
+     # host.name from the OS, the source the crate uses; keeps every attribute the app sent
+     resourcedetection:
+       detectors: [system]
+       system:
+         hostname_sources: [os]
+       override: false
 
    exporters:
      otlp:
@@ -335,12 +355,15 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
      pipelines:
        traces:
          receivers: [otlp]
+         processors: [resourcedetection]
          exporters: [otlp]
        metrics:
-         receivers: [otlp]
+         receivers: [otlp, hostmetrics]
+         processors: [resourcedetection]
          exporters: [otlp]
        logs:
          receivers: [otlp, filelog]
+         processors: [resourcedetection]
          exporters: [otlp]
    ```
 
