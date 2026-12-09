@@ -183,9 +183,10 @@ scattered order, both precisions read 1.67 to 1.75 ns.
 
 ## Field keys
 
-`field::*` exposes OTel-standard dotted attribute keys (`http.request.method`, `rpc.service`,
-`error.type`, and so on) for structured log, span, and metric fields. No project-invented
-`myapp.*` prefixes.
+`field::*` exposes OTel-standard dotted attribute keys (`http.request.method`, `url.full`,
+`rpc.service`, `error.type`, and so on) for structured log, span, and metric fields. The
+exception keys `exception.type`, `exception.message`, and `exception.stacktrace` name the
+attributes of an exception event. No project-invented `myapp.*` prefixes.
 
 ## License
 
