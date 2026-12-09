@@ -1,5 +1,6 @@
-//! The panic hook: each panic becomes one `error` event, and a `panic = "abort"` build
-//! flushes the OTel providers and log writers before the process ends.
+//! The panic hook: each panic becomes one `error` event and, with a tracer provider, an
+//! `exception` span event. A `panic = "abort"` build flushes the OTel providers and log
+//! writers before the process ends.
 
 use std::{
     mem,
@@ -89,6 +90,13 @@ impl FlushTargets {
         targets.providers.meter = Some(meter);
     }
 
+    /// Whether the pipeline built a tracer provider.
+    #[cfg(feature = "otel")]
+    fn has_tracer(&self) -> bool {
+        let targets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        targets.providers.tracer.is_some()
+    }
+
     /// Empties the targets and returns what they held.
     pub(super) fn take(&self) -> Targets {
         mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
@@ -129,9 +137,17 @@ impl FlushTargets {
 
 /// Records each panic as an event, flushes in an abort build, then calls the earlier hook.
 pub(super) fn install(targets: Arc<FlushTargets>) {
+    // exceptions go to spans only when the pipeline built a tracer provider
+    #[cfg(feature = "otel")]
+    let traced = targets.has_tracer();
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
-        record(info);
+        let message = panic_message(info);
+        record(info, message);
+        #[cfg(feature = "otel")]
+        if traced {
+            exception::record(message);
+        }
         // an unwinding panic usually ends one thread or task, and the guard's drop still
         // exports the last batch; an abort never reaches that drop
         if cfg!(panic = "abort") && !on_export_or_writer_thread() {
@@ -141,13 +157,17 @@ pub(super) fn install(targets: Arc<FlushTargets>) {
     }));
 }
 
-fn record(info: &PanicHookInfo<'_>) {
+/// The `&str` or `String` payload, else `Box<dyn Any>`.
+fn panic_message<'a>(info: &'a PanicHookInfo<'_>) -> &'a str {
     let payload = info.payload();
-    let message = payload
+    payload
         .downcast_ref::<&str>()
         .copied()
         .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("Box<dyn Any>");
+        .unwrap_or("Box<dyn Any>")
+}
+
+fn record(info: &PanicHookInfo<'_>, message: &str) {
     let location = info.location();
     let thread = thread::current();
     // `error!` with a target reads a leading `{ CONST } = value` as format arguments;
@@ -178,5 +198,7 @@ fn on_export_or_writer_thread() -> bool {
     name == WRITER_THREAD
 }
 
+#[cfg(feature = "otel")]
+mod exception;
 #[cfg(test)]
 mod tests;

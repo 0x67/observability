@@ -513,6 +513,30 @@ With the targets' lock held on the calling thread, `flush` returns, and the writ
 
 After `take`, `flush` returns in under 50 ms although the taken writer still has a 100 ms line write in progress.
 
+## Panic exception
+
+Unit tests for the `exception` span event, each running the OTel layer under a scoped dispatcher with an in-memory span exporter and the pipeline test dispatch lock.
+
+### In span records exception and error status
+
+Inside span `work`, after an `error` event that sets the status to `Error("")`, the span holds one `exception` event with `exception.type` = `panic` and the message, and its status is Error with the message.
+
+### Outside span opens root panic span
+
+With no current span, one span named `panic` with no parent is exported, holding the `exception` event and the Error status.
+
+### Filtered span falls back to root span
+
+Inside a span whose target the OTel layer's filter turns off, the exception goes to a root `panic` span, and the filtered span is not exported.
+
+### Panic target off records nothing
+
+With `info,panic=off` on the OTel layer, span `work` is exported without an `exception` event and with status Unset, and no `panic` span is exported.
+
+### Attributes include stacktrace only when captured
+
+The attributes hold `exception.stacktrace` for `Backtrace::force_capture()` and leave it out for `Backtrace::disabled()`.
+
 ## Panic hook in an installed pipeline
 
 Integration tests for when `init_pipeline` sets the panic hook and for the abort flush in a real process. Each runs in its own binary, because the hook and the subscriber are process-wide.
