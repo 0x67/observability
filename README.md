@@ -103,14 +103,15 @@ tokio does not share its executor with export. `init` returns `Err` for config t
 tracing without `otlp` or an `https://` endpoint built without the `tls` feature.
 
 In a hot-path crate built with its binary, or pinned to the same tag, depend on
-`observability-core` alone:
+`observability-core` alone. Declare each part of the hot path you measure as a `static` `Stage`;
+its name becomes the `stage` label on the flusher's series:
 
 ```rust
 use observability_core::{record_latency_ns, count_msg, merge_local, Stage};
 
 static DECODE: Stage = Stage::new("decode");
 
-// per message on the receive loop; both are no-ops while the gate is off
+// per message on the receive loop; record_latency_ns is a no-op while the gate is off
 let t0 = std::time::Instant::now();
 // decode ...
 count_msg(&DECODE);
@@ -231,8 +232,7 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
    `observability-core` to different tags gets two copies of the repository, and each copy of
    the core has its own metrics gate. `init_metrics` turns on the gate in the copy `observability`
    was built with. Code built against the other copy still sees `metrics_enabled()` return
-   `false`, so its `count_msg` and `record_latency_ns` calls don't record anything, and no error
-   says why. To check a build:
+   `false`, so its `record_latency_ns` calls don't record anything, and no error says why. To check a build:
 
    ```bash
    cargo tree -i observability-core
