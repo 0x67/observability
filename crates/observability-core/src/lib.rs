@@ -11,19 +11,28 @@ mod flush;
 mod gate;
 mod handoff;
 mod sample;
+mod stage;
 mod timer;
 
 pub mod field;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use buckets::DEFAULT_BUCKETS_SECONDS;
 #[cfg(feature = "flush-tokio")]
 pub use flush::{Flusher, FlusherError, spawn_flusher};
 pub use gate::{metrics_enabled, set_metrics_enabled};
 pub use handoff::{
-    LatencyWindow, count_msg, drain_into, merge_local, record_latency_ns, take_count,
+    StageWindow, StageWindows, count_msg, drain_into, merge_local, record_latency_ns, take_count,
 };
 pub use sample::{SAMPLE_1_IN_8192, should_sample};
+pub use stage::Stage;
 pub use timer::{Timer, timer};
+
+/// Recover a poisoned mutex instead of panicking. Telemetry must survive a panicked holder.
+fn lock_recover<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 // the README's flusher snippet calls spawn_flusher, which exists only with flush-tokio
 #[cfg(all(doctest, feature = "flush-tokio"))]

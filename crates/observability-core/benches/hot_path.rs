@@ -20,7 +20,7 @@ use std::{
 
 use hdrhistogram::Histogram;
 use observability_core::{
-    LatencyWindow, SAMPLE_1_IN_8192, count_msg, drain_into, merge_local, metrics_enabled,
+    SAMPLE_1_IN_8192, Stage, StageWindows, count_msg, drain_into, merge_local, metrics_enabled,
     record_latency_ns, set_metrics_enabled, should_sample,
 };
 
@@ -28,6 +28,9 @@ const BATCHES: u32 = 10_000;
 const NS_BATCH: u32 = 1_000;
 const CHURN_ROUNDS: usize = 40;
 const CHURN_THREADS: usize = 50;
+
+/// The one stage every row records into, so the rows stay comparable with the key-less API.
+static BENCH: Stage = Stage::new("bench");
 
 fn main() {
     set_metrics_enabled(true);
@@ -49,11 +52,11 @@ fn main() {
     );
 
     // drain rows run first, so the main thread holds no slot and each row sees exactly n slots
-    let mut window = LatencyWindow::default();
+    let mut windows = StageWindows::default();
     let mut pool = HelperPool::new();
     for slots in [1, 8, 64] {
         pool.grow_to(slots);
-        let hist = measure(1, || pool.fill(), || drain(&mut window));
+        let hist = measure(1, || pool.fill(), || drain_into(&mut windows));
         print_row(&format!("drain, {slots} live slots"), 1, &hist);
     }
     pool.stop();
@@ -73,7 +76,7 @@ fn main() {
         || {},
         || {
             i = i.wrapping_add(1);
-            record_latency_ns(black_box(1_000 + (i & 1023)));
+            record_latency_ns(&BENCH, black_box(1_000 + (i & 1023)));
         },
     );
     print_row("record_latency_ns", NS_BATCH, &hist);
@@ -82,7 +85,7 @@ fn main() {
         NS_BATCH,
         || {},
         || {
-            count_msg();
+            count_msg(&BENCH);
             // without the fence the optimizer folds the batch into one add
             compiler_fence(Ordering::SeqCst);
         },
@@ -104,10 +107,10 @@ fn main() {
     print_row(
         "merge_local, 1 pending",
         1,
-        &measure(1, || record_latency_ns(1_000), merge_local),
+        &measure(1, || record_latency_ns(&BENCH, 1_000), merge_local),
     );
 
-    churn(&mut window);
+    churn(&mut windows);
 }
 
 fn clock_overhead() -> Histogram<u64> {
@@ -131,10 +134,6 @@ fn measure(batch: u32, mut setup: impl FnMut(), mut call: impl FnMut()) -> Histo
         hist.saturating_record(nanos(start));
     }
     hist
-}
-
-fn drain(window: &mut LatencyWindow) {
-    black_box(drain_into(window));
 }
 
 fn print_row(name: &str, batch: u32, hist: &Histogram<u64>) {
@@ -172,7 +171,7 @@ impl HelperPool {
             let ack = self.ack_tx.clone();
             let handle = thread::spawn(move || {
                 while rx.recv().is_ok() {
-                    record_latency_ns(1_000);
+                    record_latency_ns(&BENCH, 1_000);
                     merge_local();
                     ack.send(())
                         .expect("bench main thread outlives its helpers");
@@ -201,14 +200,14 @@ impl HelperPool {
 
 /// Rounds of short-lived recording threads with one drain after each, as a flusher tick would
 /// run: shows whether exited threads keep memory and slow the drain.
-fn churn(window: &mut LatencyWindow) {
+fn churn(windows: &mut StageWindows) {
     let before = rss_kib();
     let mut drain_ns = 0;
     for _ in 0..CHURN_ROUNDS {
         let threads: Vec<_> = (0..CHURN_THREADS)
             .map(|_| {
                 thread::spawn(|| {
-                    record_latency_ns(1_000);
+                    record_latency_ns(&BENCH, 1_000);
                     merge_local();
                 })
             })
@@ -217,7 +216,7 @@ fn churn(window: &mut LatencyWindow) {
             handle.join().expect("churn thread panicked");
         }
         let start = Instant::now();
-        drain(window);
+        drain_into(windows);
         drain_ns = nanos(start);
     }
     let after = rss_kib();

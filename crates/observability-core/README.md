@@ -52,12 +52,14 @@ pub const SAMPLE_1_IN_8192: u64;               // mask = 8192 - 1
   exactly once per `mask + 1` consecutive calls.
 
 ```rust
-use observability_core::{metrics_enabled, record_latency_ns, count_msg, should_sample, SAMPLE_1_IN_8192};
+use observability_core::{record_latency_ns, count_msg, should_sample, Stage, SAMPLE_1_IN_8192};
+
+static DECODE: Stage = Stage::new("decode");
 
 let t0 = std::time::Instant::now();
 // decode ...
-count_msg();
-record_latency_ns(t0.elapsed().as_nanos() as u64);
+count_msg(&DECODE);
+record_latency_ns(&DECODE, t0.elapsed().as_nanos() as u64);
 
 if should_sample(SAMPLE_1_IN_8192) {
     // periodic, not every message

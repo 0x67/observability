@@ -106,13 +106,15 @@ In a hot-path crate built with its binary, or pinned to the same tag, depend on
 `observability-core` alone:
 
 ```rust
-use observability_core::{record_latency_ns, count_msg, merge_local};
+use observability_core::{record_latency_ns, count_msg, merge_local, Stage};
+
+static DECODE: Stage = Stage::new("decode");
 
 // per message on the receive loop; both are no-ops while the gate is off
 let t0 = std::time::Instant::now();
 // decode ...
-count_msg();
-record_latency_ns(t0.elapsed().as_nanos() as u64);
+count_msg(&DECODE);
+record_latency_ns(&DECODE, t0.elapsed().as_nanos() as u64);
 
 // on a periodic worker tick, not every message
 merge_local();
