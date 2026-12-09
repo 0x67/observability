@@ -557,6 +557,30 @@ The same check after `init_pipeline` fails with `PipelineError::SampleRatio` for
 
 `#[ignore]`: the release `panic_abort` example, built beforehand, runs against the HTTP mock collector. It exits unsuccessfully, and the collector holds the earlier event, its span, `exception.message`, and the panic message.
 
+The collector also has `exception.type`, a key that only the exception span event sets. The abort flush exports the exception too.
+
+### Panic in span exports exception
+
+With tracing over gRPC and no log sinks, a worker panics with `exception-boom` inside span `panic-work`. The gRPC mock receives that span and no span named `panic`.
+
+The span holds events `thread panicked` and `exception`, `exception.type` = `panic`, `exception.message` = `exception-boom`, and status Error with message `exception-boom`. The support file `span_text.rs` cuts each span's text out of the collector's record. Each check reads one span's events and status.
+
+### Panic outside span exports panic span
+
+The same pipeline, with a worker that panics with `root-boom` outside any span. The collector receives one span named `panic` with an empty parent span id.
+
+That span holds the `exception` event with `exception.type` = `panic`, and status Error with message `root-boom`.
+
+### Panic off exports no panic span
+
+With `RUST_LOG=info,panic=off`, span `control-span` closes on the main thread, then a worker panics outside any span. The collector receives `control-span`, no span named `panic`, and no `exception` event.
+
+`control-span` has target `control`: `EnvFilter` matches targets by prefix, so `panic=off` would also turn off this test crate's own target, `panic_exception_off`.
+
+### Untraced panic prints no span lines
+
+A pipeline with one bunyan file sink and no tracing logs a worker's panic outside any span. The log has `thread panicked` and no `[PANIC - ` line. Without a tracer provider the hook doesn't open a `panic` span.
+
 ## Level handle in an installed pipeline
 
 Each test installs a real pipeline with `init_pipeline`, one test per file, and drops the guard before it reads the rolling file sinks in a temp dir or the HTTP mock collector.

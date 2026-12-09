@@ -51,4 +51,6 @@ fn abort_build_delivers_panic_record() {
     assert!(received.contains("before-panic"), "{received}");
     assert!(received.contains("exception.message"), "{received}");
     assert!(received.contains("abort-example-boom"), "{received}");
+    // only the exception span event carries this key
+    assert!(received.contains("exception.type"), "{received}");
 }

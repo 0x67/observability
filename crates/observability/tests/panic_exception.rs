@@ -1,0 +1,66 @@
+//! A panic inside a recorded span reaches an OTLP collector as that span's exception.
+#![cfg(feature = "otel")]
+
+#[path = "support/grpc_collector.rs"]
+mod grpc_collector;
+#[path = "support/span_text.rs"]
+mod span_text;
+
+use std::{thread, time::Duration};
+
+use observability::{OtlpConfig, OtlpProtocol, PipelineConfig, TracingConfig, init_pipeline};
+
+// @lat: [[tests#Panic hook in an installed pipeline#Panic in span exports exception]]
+#[test]
+fn panic_in_span_exports_exception() {
+    // SAFETY: the only test in this binary, and no other thread has started yet
+    unsafe { std::env::remove_var("RUST_LOG") };
+    let (endpoint, collector) = grpc_collector::start(None, 0);
+    let guard = init_pipeline(PipelineConfig {
+        service_name: "panic-exception".to_owned(),
+        otlp: Some(OtlpConfig {
+            endpoint,
+            protocol: OtlpProtocol::Grpc,
+            timeout: Duration::from_secs(5),
+            ..Default::default()
+        }),
+        logging: None,
+        tracing: Some(TracingConfig::default()),
+        ..Default::default()
+    })
+    .expect("pipeline installs");
+
+    let worker = thread::Builder::new()
+        .name("panic-worker".to_owned())
+        .spawn(|| tracing::info_span!("panic-work").in_scope(|| panic!("exception-boom")))
+        .expect("the worker starts");
+    assert!(worker.join().is_err(), "the worker panics");
+    drop(guard);
+
+    let received = collector.received_text();
+    assert!(
+        span_text::named(&received, "panic").is_empty(),
+        "{received}"
+    );
+    let [span] = span_text::named(&received, "panic-work")[..] else {
+        panic!("one span named panic-work: {received}");
+    };
+    assert!(span.contains("name: \"thread panicked\""), "{span}");
+    assert!(span.contains("name: \"exception\""), "{span}");
+    assert!(
+        span.contains(
+            "key: \"exception.type\", value: Some(AnyValue { value: Some(StringValue(\"panic\")) })"
+        ),
+        "{span}"
+    );
+    assert!(
+        span.contains(
+            "key: \"exception.message\", value: Some(AnyValue { value: Some(StringValue(\"exception-boom\")) })"
+        ),
+        "{span}"
+    );
+    assert!(
+        span.contains("status: Some(Status { message: \"exception-boom\", code: Error })"),
+        "{span}"
+    );
+}
