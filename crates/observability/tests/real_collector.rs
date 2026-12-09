@@ -5,10 +5,11 @@
 //!     cargo test -p observability --all-features --test real_collector -- --ignored
 //! ```
 //!
-//! The endpoint must serve OTLP over gRPC at its root and over HTTP at `/v1/metrics` under
-//! it, as managed collectors on port 443 do. Set `OTEL_EXPORTER_OTLP_HEADERS` for collectors
-//! that need an API key; opentelemetry-otlp adds those headers on both transports.
-#![cfg(all(feature = "tls", feature = "metrics-otel"))]
+//! The endpoint must serve OTLP over gRPC at its root, for spans and log records, and over
+//! HTTP at `/v1/metrics` under it, as managed collectors on port 443 do. Set
+//! `OTEL_EXPORTER_OTLP_HEADERS` for collectors that need an API key; opentelemetry-otlp adds
+//! those headers on both transports.
+#![cfg(all(feature = "tls", feature = "otel-logs", feature = "metrics-otel"))]
 
 use std::{fs, time::Duration};
 
@@ -18,6 +19,7 @@ use observability::{
     init_pipeline,
 };
 
+// @lat: [[tests#TLS export#Real collector export, run by hand]]
 #[test]
 #[ignore = "needs OBS_TEST_OTLP_HTTPS_ENDPOINT, a collector reachable over TLS"]
 fn https_export_reaches_real_collector() {
@@ -39,17 +41,23 @@ fn https_export_reaches_real_collector() {
         level: "warn".to_owned(),
         otlp: Some(otlp(OtlpProtocol::Grpc, endpoint.clone())),
         logging: Some(LoggingConfig {
-            sinks: vec![LogSink {
-                kind: LogSinkKind::RollingFile {
-                    dir: log_dir.clone(),
-                    prefix: "export".to_owned(),
-                    rotation: Rotation::Never,
-                    max_files: None,
+            sinks: vec![
+                LogSink {
+                    kind: LogSinkKind::RollingFile {
+                        dir: log_dir.clone(),
+                        prefix: "export".to_owned(),
+                        rotation: Rotation::Never,
+                        max_files: None,
+                    },
+                    format: LogFormat::Json,
+                    level: None,
+                    ..Default::default()
                 },
-                format: LogFormat::Json,
-                level: None,
-                ..Default::default()
-            }],
+                LogSink {
+                    kind: LogSinkKind::Otlp,
+                    ..Default::default()
+                },
+            ],
             ..Default::default()
         }),
         tracing: Some(TracingConfig::default()),
@@ -66,7 +74,7 @@ fn https_export_reaches_real_collector() {
     )
     .expect("metrics install");
 
-    tracing::warn_span!("real-collector-span").in_scope(|| {});
+    tracing::warn_span!("real-collector-span").in_scope(|| tracing::warn!("real-collector-log"));
     metrics::counter!("real_collector_counter").increment(1);
     drop(metrics);
     drop(pipeline);

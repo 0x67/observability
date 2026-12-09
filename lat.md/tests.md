@@ -729,6 +729,12 @@ With `TlsRoots::Platform`, the test CA as `ca_file` (extra roots for the OS veri
 
 The same mocks receive nothing from a config without `client_cert`, on either transport, and dropping both guards still returns.
 
+### Real collector export, run by hand
+
+Ignored by default. It runs when `OBS_TEST_OTLP_HTTPS_ENDPOINT` names a collector reachable over TLS, with `OTEL_EXPORTER_OTLP_HEADERS` for one that needs a key.
+
+Service `real-collector-test` sends one span with one log record inside it over gRPC and one counter over HTTP. The test fails when the SDK writes an `ERROR` line to its file sink; whether the collector stored the data is checked in the collector's own UI.
+
 ## Guard drop
 
 Dropping `ObsGuard` inside an app runtime delivers the final span and metric without a panic, whatever the runtime flavor.
