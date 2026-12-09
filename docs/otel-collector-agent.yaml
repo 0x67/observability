@@ -22,6 +22,25 @@ receivers:
     storage: file_storage
     operators:
       - type: json_parser
+  # host CPU, memory, load, filesystem, disk, and network; in a container it needs the host's
+  # root filesystem mounted and `root_path` set
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu: {}
+      memory: {}
+      load: {}
+      filesystem: {}
+      disk: {}
+      network: {}
+
+processors:
+  # host.name from the OS, the source the crate uses; keeps every attribute the app sent
+  resourcedetection:
+    detectors: [system]
+    system:
+      hostname_sources: [os]
+    override: false
 
 exporters:
   otlp:
@@ -37,10 +56,13 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
+      processors: [resourcedetection]
       exporters: [otlp]
     metrics:
-      receivers: [otlp]
+      receivers: [otlp, hostmetrics]
+      processors: [resourcedetection]
       exporters: [otlp]
     logs:
       receivers: [otlp, filelog]
+      processors: [resourcedetection]
       exporters: [otlp]

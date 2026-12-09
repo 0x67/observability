@@ -168,7 +168,7 @@ The SDK drops on a full channel with only a log line, so the bounded processor d
 
 The OTLP log sink has the same chain, [[crates/observability/src/pipeline/bounded/logs.rs#BoundedLogProcessor]] in front of `BatchLogProcessor`, bounded by `LoggingConfig::otlp_batch`, whose default delay is 1 s, the SDK log default. `OTEL_BLRP_*` is not read either. The log exporter counts a batch with `batch.iter().count()`, since `LogBatch` has no `len()`.
 
-The crate doesn't spool to disk or retry beyond the exporter's default policy, so a batch that still fails after that policy is lost. Delivery across a collector or backend outage is left to a collector agent next to the service: `docs/otel-collector-agent.yaml` keeps the agent's export queue and its `filelog` offsets on disk, and the `## Operational notes` section of [[README.md]] shows what an outage costs each signal.
+The crate doesn't spool to disk or retry beyond the exporter's default policy, so a batch that still fails after that policy is lost. Delivery across a collector or backend outage is left to a collector agent next to the service: `docs/otel-collector-agent.yaml` keeps the agent's export queue and its `filelog` offsets on disk, and the `## Operational notes` section of [[README.md]] shows what an outage costs each signal. The same agent collects host metrics with the `hostmetrics` receiver (cpu, memory, load, filesystem, disk, and network scrapers), and its `resourcedetection` processor fills `host.name` from the OS, the source the crate's instance detection reads, on every pipeline without overriding attributes the app sent.
 
 ## Trace context propagation
 
