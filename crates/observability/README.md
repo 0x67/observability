@@ -144,6 +144,16 @@ one `error` event with target `panic` and the message `thread panicked`, sent to
 | `code.file.path`, `code.line.number`, `code.column.number` | where the panic happened |
 | `thread.name` | the panicking thread's name, or `<unnamed>` |
 
+With `tracing` set, the hook also records the panic as a span event named `exception`, which
+trace backends list as the span's exception. It holds `exception.type` = `panic`,
+`exception.message`, and `exception.stacktrace` when `RUST_BACKTRACE` or `RUST_LIB_BACKTRACE`
+turns on backtrace capture. The event goes to the span the panicking thread is in, when the
+trace layer records that span, and the hook sets the span's status to Error with the panic
+message. A panic outside any recorded span gets its own root span named `panic`, with target
+`panic`, that holds the exception. A bunyan sink prints `[PANIC - START]` and `[PANIC - END]`
+lines for that span. The `thread panicked` event is the same either way, so log sinks print each
+panic once.
+
 After the event, the hook calls the hook that was set before `init_pipeline`, so the default
 stderr message and a crash reporter's hook still run. A hook set after init replaces this one.
 `panic_hook: false` (`panic_hook = false` in a config file) leaves the process hook alone, and
@@ -172,7 +182,41 @@ The flush covers the OTLP meter provider only when `init` built it. A service th
 flush.
 
 The event goes through the sinks' level filters like any other, so `RUST_LOG=info,panic=off`
-drops it from every sink. The earlier hook and the abort flush still run.
+drops it from every sink, and the hook then doesn't record the exception or open a `panic` span.
+The earlier hook and the abort flush still run. `EnvFilter` matches a target by prefix, so
+`panic=off` also turns off targets such as a crate named `panic_report`.
+
+Errors other than panics follow the trace layer's rules. Inside a recorded span, an event with
+an `error` field and no message, such as `tracing::error!(error = %e)`, becomes an `exception`
+event with `exception.message`, and the span's status becomes Error. `#[tracing::instrument(err)]`
+emits that event in the function's own span when it returns `Err`. An event with a message, such
+as `tracing::error!(error = %e, "load failed")`, stays an event named `load failed` with an
+`error` attribute, and its `ERROR` level sets the span's status to Error. An event outside any
+span is a log record only.
+
+```rust
+use std::io;
+
+// on `Err`, an `exception` event in this function's span
+#[tracing::instrument(err)]
+fn load(path: &str) -> io::Result<String> {
+    std::fs::read_to_string(path)
+}
+
+tracing::info_span!("refresh").in_scope(|| {
+    if let Err(e) = load("app.toml") {
+        // an `exception` event on `refresh`
+        tracing::error!(error = %e);
+    }
+});
+
+tracing::info_span!("reload").in_scope(|| {
+    if let Err(e) = load("app.toml") {
+        // an event named `load failed` on `reload`, which is now in error
+        tracing::error!(error = %e, "load failed");
+    }
+});
+```
 
 `examples/panic_abort.rs` panics on a worker thread under the release profile, which sets
 `panic = "abort"`, and `tests/panic_abort.rs` checks that its last event and its panic record
