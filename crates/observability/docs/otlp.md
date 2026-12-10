@@ -26,7 +26,15 @@ stops after the last guard drops.
 HTTP exporters send each configured header as an HTTP header, and gRPC exporters send it as
 metadata. A header whose name or value is not valid HTTP returns `OtlpError::InvalidHeader` at
 init, and the error message includes the header name and never its value.
-`opentelemetry-otlp` still merges `OTEL_EXPORTER_OTLP_HEADERS` on top.
+
+`opentelemetry-otlp` also adds the headers in `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS`, or in
+`OTEL_EXPORTER_OTLP_HEADERS` when the signal's var is unset, to every export. Such a header
+replaces a configured header of the same name. `OtlpConfig::env_headers` decides what the
+crate does about it. The default, `merge`, sends them and logs a warning at init with the var
+and the header names, never the values. `reject` fails init with `OtlpError::EnvHeaders`
+naming the var, for a service whose OTLP credentials must come from its config only. A
+rejected metrics exporter fails only the metrics install, which `init` skips with a warning
+unless `MetricsConfig::required` is set.
 
 An endpoint with a user name or password, such as `https://user:pass@collector:4318`, returns
 `OtlpError::EndpointCredentials` at init before any other OTLP check, and the error leaves the

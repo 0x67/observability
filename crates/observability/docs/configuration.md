@@ -8,7 +8,8 @@ The config types of the `observability` crate and the file formats they load fro
 `LoggingConfig` / `LogSink` / `LogSinkKind` / `LogFormat` / `Rotation` / `LineQueue` /
 `Overflow`, `TracingConfig` / `ExportBatch` / `SpanLimits`, `MetricsConfig` /
 `MetricsExporter` / `PrometheusConfig` / `PrometheusHistograms` / `OtlpMetricsConfig` /
-`OtlpTemporality`, and `OtlpConfig` / `OtlpProtocol` / `OtlpTls` / `TlsRoots` / `ClientCert`. The runtime gate helpers (`metrics_enabled`,
+`OtlpTemporality`, and `OtlpConfig` / `OtlpProtocol` / `OtlpEnvHeaders` / `OtlpTls` /
+`TlsRoots` / `ClientCert`. The runtime gate helpers (`metrics_enabled`,
 `set_metrics_enabled`) and the whole `observability_core` crate are re-exported, so a binary
 drives the hot-path gate through `observability` without a second dependency line.
 

@@ -52,6 +52,17 @@ impl OtelProviders {
             tracing::warn!(signal = %Signal::Logs, %error, "OTLP provider shutdown failed");
         }
     }
+
+    /// Warns about the headers each provider's exporter takes from the environment.
+    pub(super) fn warn_env_headers(&self, otlp: &OtlpConfig) {
+        if self.tracer.is_some() {
+            otlp.warn_env_headers(opentelemetry_otlp::OTEL_EXPORTER_OTLP_TRACES_HEADERS);
+        }
+        #[cfg(feature = "otel-logs")]
+        if self.logger.is_some() {
+            otlp.warn_env_headers(opentelemetry_otlp::OTEL_EXPORTER_OTLP_LOGS_HEADERS);
+        }
+    }
 }
 
 /// Push the OTel span layer and the OTLP log bridge onto `layers`, with a filter from

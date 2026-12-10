@@ -471,6 +471,20 @@ A gRPC span export with zstd reaches the collector with `grpc-encoding: zstd` in
 
 With `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` set and `compression` left `None`, an HTTP span export arrives with `content-encoding: gzip`.
 
+## OTLP env headers
+
+`OtlpConfig::env_headers` decides what happens to headers opentelemetry-otlp reads from `OTEL_EXPORTER_OTLP_*HEADERS`. Each test sets the vars in its own binary.
+
+### Reject fails init and names the signal var
+
+With both header vars set and `env_headers` at `Reject`, `init_pipeline` with tracing fails with `OtlpError::EnvHeaders` naming `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, the var upstream reads first.
+
+The error is `PipelineError::Exporter` for traces. No subscriber is set, and neither header value appears in the error chain.
+
+### Merge sends env headers and logs their names
+
+With `OTEL_EXPORTER_OTLP_HEADERS=x-from-env=env-secret` and the default `Merge`, an HTTP span export carries `x-from-env: env-secret`. The log sink holds a warning naming the var and `x-from-env`, and `env-secret` appears nowhere in the log.
+
 ## OTLP metrics temporality
 
 `OtlpMetricsConfig::temporality` picks the temporality of OTLP metrics, and `None` leaves it to `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`. Each test runs in its own binary with the HTTP collector from `tests/support/`.
