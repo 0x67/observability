@@ -45,8 +45,29 @@ fn panic_in_span_exports_exception() {
     let [span] = span_text::named(&received, "panic-work")[..] else {
         panic!("one span named panic-work: {received}");
     };
-    assert!(span.contains("name: \"thread panicked\""), "{span}");
-    assert!(span.contains("name: \"exception\""), "{span}");
+    // on the span, the hook's event would carry the hook's own location instead of the panic's
+    assert!(!span.contains("thread panicked"), "{span}");
+    assert!(!span.contains("pipeline/panic.rs"), "{span}");
+    let exception = span
+        .split("name: \"exception\"")
+        .nth(1)
+        .and_then(|rest| rest.split("dropped_attributes_count").next())
+        .unwrap_or_else(|| panic!("an exception event: {span}"));
+    assert!(
+        exception.contains(&format!(
+            "key: \"code.file.path\", value: Some(AnyValue {{ value: Some(StringValue({:?})) }})",
+            file!()
+        )),
+        "{exception}"
+    );
+    assert!(
+        exception.contains("key: \"code.line.number\""),
+        "{exception}"
+    );
+    assert!(
+        exception.contains("key: \"code.column.number\""),
+        "{exception}"
+    );
     assert!(
         span.contains(
             "key: \"exception.type\", value: Some(AnyValue { value: Some(StringValue(\"panic\")) })"

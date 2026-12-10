@@ -71,9 +71,9 @@ fn assert_panic_exception(span: &SpanData) {
 fn in_span_records_exception_and_error_status() {
     let spans = exported("info", || {
         tracing::info_span!("work").in_scope(|| {
-            // sets the span's status to Error with an empty description, as the hook's event does
-            tracing::error!("thread panicked");
-            record(MESSAGE);
+            // sets the span's status to Error with an empty description
+            tracing::error!("load failed");
+            record(MESSAGE, None);
         });
     });
 
@@ -84,7 +84,7 @@ fn in_span_records_exception_and_error_status() {
 // @lat: [[tests#Panic exception#Outside span opens root panic span]]
 #[test]
 fn outside_span_opens_root_panic_span() {
-    let spans = exported("info", || record(MESSAGE));
+    let spans = exported("info", || record(MESSAGE, None));
 
     assert_eq!(spans.len(), 1, "{spans:?}");
     let panic = named(&spans, "panic");
@@ -96,7 +96,7 @@ fn outside_span_opens_root_panic_span() {
 #[test]
 fn filtered_span_falls_back_to_root_span() {
     let spans = exported("info,skipped=off", || {
-        tracing::info_span!(target: "skipped", "skipped").in_scope(|| record(MESSAGE));
+        tracing::info_span!(target: "skipped", "skipped").in_scope(|| record(MESSAGE, None));
     });
 
     assert_eq!(spans.len(), 1, "{spans:?}");
@@ -109,7 +109,7 @@ fn filtered_span_falls_back_to_root_span() {
 #[test]
 fn panic_target_off_records_nothing() {
     let spans = exported("info,panic=off", || {
-        tracing::info_span!("work").in_scope(|| record(MESSAGE));
+        tracing::info_span!("work").in_scope(|| record(MESSAGE, None));
     });
 
     assert_eq!(spans.len(), 1, "{spans:?}");
@@ -121,8 +121,8 @@ fn panic_target_off_records_nothing() {
 // @lat: [[tests#Panic exception#Attributes include stacktrace only when captured]]
 #[test]
 fn attributes_include_stacktrace_only_when_captured() {
-    let captured = attributes(MESSAGE, &Backtrace::force_capture());
-    let disabled = attributes(MESSAGE, &Backtrace::disabled());
+    let captured = attributes(MESSAGE, None, &Backtrace::force_capture());
+    let disabled = attributes(MESSAGE, None, &Backtrace::disabled());
 
     assert!(value(&captured, field::EXCEPTION_STACKTRACE).is_some());
     assert_eq!(value(&disabled, field::EXCEPTION_STACKTRACE), None);
