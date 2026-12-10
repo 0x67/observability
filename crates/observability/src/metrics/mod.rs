@@ -219,8 +219,7 @@ fn install_otlp(
         .with_periodic_exporter(exporter)
         .with_resource(otlp.otel_resource(service_name))
         .build();
-    let recorder =
-        otel_recorder::OtelRecorder::new(provider.meter("observability"), cfg.histogram_bounds);
+    let recorder = otel_recorder::OtelRecorder::new(provider.meter("observability"), cfg);
     ::metrics::set_global_recorder(recorder).map_err(|e| MetricsError::Install(Box::new(e)))?;
     Ok(MetricsGuard::new(Some(OtlpMeter {
         provider,
@@ -337,7 +336,10 @@ mod tests {
         // no OtlpConfig, so only the bounds check can return HistogramBounds
         let install = |histogram_bounds| {
             let cfg = MetricsConfig {
-                exporter: MetricsExporter::Otlp(OtlpMetricsConfig { histogram_bounds }),
+                exporter: MetricsExporter::Otlp(OtlpMetricsConfig {
+                    histogram_bounds,
+                    ..Default::default()
+                }),
                 ..Default::default()
             };
             init_metrics(cfg, None, "metrics-test")

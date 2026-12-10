@@ -349,7 +349,7 @@ One process tick under a local `DebuggingRecorder` sets the gauge `process_resid
 
 One tick for a 2-worker runtime with one pending task, under a local `DebuggingRecorder`, sets `tokio.workers` to 2 and `tokio.alive_tasks` to 1.
 
-It also sets `tokio.global_queue_depth`, and on 64-bit targets each of the two counters has the `worker` labels `0` and `1`.
+It also sets `tokio.global_queue_depth`, and on 64-bit targets each of the two counters has the `worker` labels `0` and `1`. Every series it records has a unit and a description, so the tick passes a recorder that requires them.
 
 ## Metrics recorder guard drop behavior
 
@@ -386,6 +386,16 @@ A recorder built with bounds `[1e-7, 1e-6, 1e-5]` exports a histogram point with
 ### Described histogram exports UCUM unit and text
 
 `describe_histogram!` with `Unit::Bytes` and `"payload size"` before the histogram's first use exports unit `By` and that description, through the histogram builder.
+
+### Undescribed metric warns once per name
+
+Under a `fmt` subscriber, a counter used with two label sets and no `describe_counter!` logs exactly one `warn` for both keys, with `missing="description and unit"`.
+
+A gauge described without a unit logs one with `missing="unit"`, and a gauge described with a unit doesn't log one.
+
+### Required description panics on a metric without a unit
+
+With `require_described` on, a counter described with `Unit::Count` records without a panic, then a counter described with no unit panics on first use with a message that names it and the missing unit.
 
 ## OTLP instance identity
 

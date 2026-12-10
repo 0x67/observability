@@ -1,6 +1,9 @@
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex, PoisonError, atomic::Ordering},
+};
 
-use ::metrics::{Key, Unit, atomics::AtomicU64};
+use ::metrics::{Key, KeyName, Unit, atomics::AtomicU64};
 use metrics_util::{MetricKind, registry::Storage};
 use opentelemetry::{
     KeyValue,
@@ -8,25 +11,67 @@ use opentelemetry::{
 };
 
 use super::{Description, Descriptions, histogram::OtelHistogram};
+use crate::config::OtlpMetricsConfig;
 
 /// Creates the OTel instrument for a key on its first registration.
 pub(super) struct OtelStorage {
     meter: Meter,
     histogram_bounds: Vec<f64>,
+    require_described: bool,
     descriptions: Arc<Descriptions>,
+    // names already warned about, so a labelled metric warns once and not once per key
+    warned: Mutex<HashSet<(KeyName, MetricKind)>>,
 }
 
 impl OtelStorage {
     pub(super) fn new(
         meter: Meter,
-        histogram_bounds: Vec<f64>,
+        config: OtlpMetricsConfig,
         descriptions: Arc<Descriptions>,
     ) -> Self {
         Self {
             meter,
-            histogram_bounds,
+            histogram_bounds: config.histogram_bounds,
+            require_described: config.require_described,
             descriptions,
+            warned: Mutex::default(),
         }
+    }
+
+    /// The unit and text `describe_*` gave the key's name. Without both it panics under
+    /// `require_described`, and otherwise logs a `warn` the first time the name shows up.
+    fn description(&self, key: &Key, kind: MetricKind) -> Option<Description> {
+        let description = self.descriptions.get(key.name_shared(), kind);
+        let missing = match &description {
+            None => "description and unit",
+            Some(Description { unit: None, .. }) => "unit",
+            Some(_) => return description,
+        };
+        let kind_name = match kind {
+            MetricKind::Counter => "counter",
+            MetricKind::Gauge => "gauge",
+            MetricKind::Histogram => "histogram",
+        };
+
+        assert!(
+            !self.require_described,
+            "{kind_name} `{}` has no {missing}: describe it with a unit before its first use",
+            key.name()
+        );
+        let first = self
+            .warned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((key.name_shared(), kind));
+        if first {
+            tracing::warn!(
+                metric = key.name(),
+                kind = kind_name,
+                missing,
+                "metric used before describe_* gave it a unit and a description"
+            );
+        }
+        description
     }
 }
 
@@ -46,15 +91,11 @@ impl Storage<Key> for OtelStorage {
             .meter
             .u64_observable_counter(key.name_shared().into_inner());
         // the SDK keeps the callback after the returned handle drops
-        described(
-            builder,
-            self.descriptions
-                .get(key.name_shared(), MetricKind::Counter),
-        )
-        .with_callback(move |observer| {
-            observer.observe(observed.load(Ordering::Acquire), &attributes);
-        })
-        .build();
+        described(builder, self.description(key, MetricKind::Counter))
+            .with_callback(move |observer| {
+                observer.observe(observed.load(Ordering::Acquire), &attributes);
+            })
+            .build();
         value
     }
 
@@ -66,17 +107,14 @@ impl Storage<Key> for OtelStorage {
         let builder = self
             .meter
             .f64_observable_gauge(key.name_shared().into_inner());
-        described(
-            builder,
-            self.descriptions.get(key.name_shared(), MetricKind::Gauge),
-        )
-        .with_callback(move |observer| {
-            observer.observe(
-                f64::from_bits(observed.load(Ordering::Acquire)),
-                &attributes,
-            );
-        })
-        .build();
+        described(builder, self.description(key, MetricKind::Gauge))
+            .with_callback(move |observer| {
+                observer.observe(
+                    f64::from_bits(observed.load(Ordering::Acquire)),
+                    &attributes,
+                );
+            })
+            .build();
         value
     }
 
@@ -86,9 +124,7 @@ impl Storage<Key> for OtelStorage {
             .meter
             .f64_histogram(key.name_shared().into_inner())
             .with_boundaries(self.histogram_bounds.clone());
-        let description = self
-            .descriptions
-            .get(key.name_shared(), MetricKind::Histogram);
+        let description = self.description(key, MetricKind::Histogram);
         let histogram = described_histogram(builder, description).build();
         Arc::new(OtelHistogram::new(histogram, attributes(key)))
     }

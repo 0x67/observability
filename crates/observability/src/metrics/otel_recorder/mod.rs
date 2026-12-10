@@ -5,6 +5,8 @@
 //! bucket bounds the recorder was built with.
 //! `Counter::absolute` keeps the larger of the stored and the new value, so a counter
 //! never reports a drop.
+//! A metric first used without a unit and a description from `describe_*` logs a `warn` once
+//! per name, or panics when `require_described` is on.
 
 use std::{
     collections::HashMap,
@@ -16,6 +18,7 @@ use metrics_util::{MetricKind, registry::Registry};
 use opentelemetry::metrics::Meter;
 
 use self::storage::OtelStorage;
+use crate::config::OtlpMetricsConfig;
 
 mod histogram;
 mod storage;
@@ -29,9 +32,9 @@ pub(crate) struct OtelRecorder {
 }
 
 impl OtelRecorder {
-    pub(crate) fn new(meter: Meter, histogram_bounds: Vec<f64>) -> Self {
+    pub(crate) fn new(meter: Meter, config: OtlpMetricsConfig) -> Self {
         let descriptions = Arc::new(Descriptions::default());
-        let storage = OtelStorage::new(meter, histogram_bounds, Arc::clone(&descriptions));
+        let storage = OtelStorage::new(meter, config, Arc::clone(&descriptions));
         Self {
             registry: Registry::new(storage),
             descriptions,

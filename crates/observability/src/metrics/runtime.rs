@@ -30,6 +30,7 @@ pub fn observe_runtime(runtime: &Handle) -> Result<RuntimeMetricsGuard, MetricsE
 }
 
 fn record(runtime: &RuntimeMetrics) {
+    describe();
     let workers = runtime.num_workers();
     ::metrics::gauge!("tokio.workers").set(workers as f64);
     ::metrics::gauge!("tokio.alive_tasks").set(runtime.num_alive_tasks() as f64);
@@ -45,6 +46,40 @@ fn record(runtime: &RuntimeMetrics) {
             .absolute(busy);
         ::metrics::counter!("tokio.worker.park_count", "worker" => worker.to_string())
             .absolute(runtime.worker_park_count(worker));
+    }
+}
+
+/// Runs on every tick, so the units reach whichever recorder is installed at that moment.
+fn describe() {
+    use ::metrics::{Unit, describe_counter, describe_gauge};
+
+    describe_gauge!(
+        "tokio.workers",
+        Unit::Count,
+        "worker threads of the runtime"
+    );
+    describe_gauge!(
+        "tokio.alive_tasks",
+        Unit::Count,
+        "tasks alive in the runtime"
+    );
+    describe_gauge!(
+        "tokio.global_queue_depth",
+        Unit::Count,
+        "tasks waiting in the runtime's global queue"
+    );
+    #[cfg(target_has_atomic = "64")]
+    {
+        describe_counter!(
+            "tokio.worker.busy_duration",
+            Unit::Nanoseconds,
+            "time the worker has spent busy since the runtime started"
+        );
+        describe_counter!(
+            "tokio.worker.park_count",
+            Unit::Count,
+            "times the worker has parked since the runtime started"
+        );
     }
 }
 
@@ -92,9 +127,15 @@ mod tests {
 
         ::metrics::with_local_recorder(&recorder, || record(&runtime.handle().metrics()));
 
-        let snapshot: Vec<_> = snapshotter
-            .snapshot()
-            .into_vec()
+        let entries = snapshotter.snapshot().into_vec();
+        for (key, unit, description, _) in &entries {
+            assert!(
+                unit.is_some() && description.is_some(),
+                "{} has no unit or description",
+                key.key().name()
+            );
+        }
+        let snapshot: Vec<_> = entries
             .into_iter()
             .map(|(key, _, _, value)| (key, value))
             .collect();
