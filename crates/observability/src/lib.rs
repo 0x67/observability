@@ -50,6 +50,19 @@ pub struct RootReadmeDoctests;
 #[doc = include_str!("../README.md")]
 pub struct ReadmeDoctests;
 
+// the pages the READMEs link to; each Rust example in them compiles as a doctest
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/published-libraries.md")]
+#[doc = include_str!("../docs/configuration.md")]
+#[doc = include_str!("../docs/delivery-limits.md")]
+#[doc = include_str!("../docs/logging.md")]
+#[doc = include_str!("../docs/metrics.md")]
+#[doc = include_str!("../docs/otlp.md")]
+#[doc = include_str!("../docs/panic-capture.md")]
+#[doc = include_str!("../docs/redaction.md")]
+#[doc = include_str!("../docs/tracing.md")]
+pub struct DocsPageDoctests;
+
 /// Both subsystems in one value. `metrics` is optional so a build can run logging + tracing
 /// without a recorder. The default is the default pipeline with no metrics recorder.
 #[derive(Default)]
