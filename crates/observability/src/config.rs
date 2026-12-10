@@ -319,8 +319,8 @@ pub struct OtlpMetricsConfig {
     /// metric exported once without them may keep the empty values after the code is fixed.
     pub require_described: bool,
     /// What each counter and histogram point counts. `None` leaves the choice to
-    /// `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, then cumulative; a set value wins
-    /// over the env var. Delta suits a backend that computes increases between points, such
+    /// `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, then cumulative; a set value
+    /// overrides the env var. Delta suits a backend that computes increases between points, such
     /// as SigNoz, which otherwise misses what was counted before the first export.
     pub temporality: Option<OtlpTemporality>,
 }

@@ -195,7 +195,7 @@ impl OtlpConfig {
         }
     }
 
-    /// Metric exporter for `protocol`, with its I/O on `runtime`. A set `temporality` wins over
+    /// Metric exporter for `protocol`, with its I/O on `runtime`. A set `temporality` overrides
     /// `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`. With `None`, opentelemetry-otlp
     /// reads the env var and falls back to cumulative.
     #[cfg(feature = "metrics-otel")]

@@ -1,4 +1,4 @@
-//! `OtlpMetricsConfig::temporality` wins over the env var.
+//! A set `OtlpMetricsConfig::temporality` overrides the env var.
 #![cfg(feature = "metrics-otel")]
 
 #[path = "support/http_collector.rs"]
