@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use crate::otlp::OtlpConfig;
+use crate::otlp::{OtlpConfig, OtlpTemporality};
 
 /// Top-level pipeline config: service identity, default log level, per-signal wiring.
 ///
@@ -318,6 +318,11 @@ pub struct OtlpMetricsConfig {
     /// on in tests and CI: a backend can keep the first metadata it sees for a name, so a
     /// metric exported once without them may keep the empty values after the code is fixed.
     pub require_described: bool,
+    /// What each counter and histogram point counts. `None` leaves the choice to
+    /// `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`, then cumulative; a set value wins
+    /// over the env var. Delta suits a backend that computes increases between points, such
+    /// as SigNoz, which otherwise misses what was counted before the first export.
+    pub temporality: Option<OtlpTemporality>,
 }
 
 impl Default for OtlpMetricsConfig {
@@ -325,6 +330,7 @@ impl Default for OtlpMetricsConfig {
         Self {
             histogram_bounds: observability_core::DEFAULT_BUCKETS_SECONDS.to_vec(),
             require_described: false,
+            temporality: None,
         }
     }
 }

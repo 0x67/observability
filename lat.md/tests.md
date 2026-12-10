@@ -465,13 +465,17 @@ With `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` set and `compression` left `None`, an
 
 ## OTLP metrics temporality
 
-The OTLP metric exporter leaves temporality to `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`. The test runs in its own binary with the HTTP collector from `tests/support/`.
+`OtlpMetricsConfig::temporality` picks the temporality of OTLP metrics, and `None` leaves it to `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`. Each test runs in its own binary with the HTTP collector from `tests/support/`.
 
 ### Env preference exports delta sums
 
-With `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`, a counter incremented by 5 before the guard drops reaches the collector as a delta sum, decoded with `prost`.
+With `temporality` left `None` and `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`, a counter incremented by 5 before the guard drops reaches the collector as a delta sum, decoded with `prost`.
 
 Its one point is 5: the first delta point holds everything counted before the first export.
+
+### Config temporality overrides env
+
+With `temporality: Some(OtlpTemporality::Delta)` and the env var set to `cumulative`, the same counter still reaches the collector as one delta point of 5.
 
 ## OTLP config debug output
 

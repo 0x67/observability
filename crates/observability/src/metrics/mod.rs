@@ -213,7 +213,7 @@ fn install_otlp(
     })?;
     let runtime = ExportRuntime::shared().map_err(MetricsError::Exporter)?;
     let exporter = otlp
-        .metric_exporter(&runtime)
+        .metric_exporter(&runtime, cfg.temporality)
         .map_err(MetricsError::Exporter)?;
     let provider = SdkMeterProvider::builder()
         .with_periodic_exporter(exporter)

@@ -458,7 +458,7 @@ fn exporters_build_without_app_runtime() {
             panic!("{protocol:?} log exporter: {e}");
         }
         #[cfg(feature = "metrics-otel")]
-        if let Err(e) = cfg.metric_exporter(&runtime) {
+        if let Err(e) = cfg.metric_exporter(&runtime, None) {
             panic!("{protocol:?} metric exporter: {e}");
         }
     }
