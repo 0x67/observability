@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.0](https://github.com/0x67/observability/compare/observability-v0.6.0...observability-v0.7.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **observability:** flag metrics exported without a unit or description ([#118](https://github.com/0x67/observability/issues/118))
+
+### Features
+
+* **observability:** flag metrics exported without a unit or description ([#118](https://github.com/0x67/observability/issues/118)) ([1f3ee9e](https://github.com/0x67/observability/commit/1f3ee9ea1e05db060bd159f79ddc79f5799a872b))
+* **observability:** record panics as exception span events ([#112](https://github.com/0x67/observability/issues/112)) ([07c1df3](https://github.com/0x67/observability/commit/07c1df3036d65bf30067301cd14bc1ad97b85a95))
+
+
+### Documentation
+
+* **observability:** add client, server, and environment recipes ([#117](https://github.com/0x67/observability/issues/117)) ([95886d7](https://github.com/0x67/observability/commit/95886d7440856b25403239f872c3659b20519ee5))
+
+
+### Tests
+
+* **observability:** check panic exceptions through the pipeline ([#113](https://github.com/0x67/observability/issues/113)) ([b1e8f74](https://github.com/0x67/observability/commit/b1e8f748f4a6115bdc6f3046a0fe8288daf46d0a))
+* **observability:** send a log record from the real collector test ([#109](https://github.com/0x67/observability/issues/109)) ([0d413d6](https://github.com/0x67/observability/commit/0d413d63f9173f945d17c1d97f669b649d465634))
+
 ## [0.6.0](https://github.com/0x67/observability/compare/observability-v0.5.0...observability-v0.6.0) (2026-12-06)
 
 

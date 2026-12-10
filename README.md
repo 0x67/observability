@@ -59,7 +59,7 @@ Which crate to depend on:
 <!-- x-release-please-start-version -->
 ```toml
 [dependencies]
-observability = { git = "https://github.com/0x67/observability", tag = "observability-v0.6.0" }
+observability = { git = "https://github.com/0x67/observability", tag = "observability-v0.7.0" }
 ```
 <!-- x-release-please-end -->
 

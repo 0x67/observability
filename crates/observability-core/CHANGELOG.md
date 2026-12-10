@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/0x67/observability/compare/observability-core-v0.4.1...observability-core-v0.5.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** key latency and message counts by stage ([#115](https://github.com/0x67/observability/issues/115))
+
+### Features
+
+* **core:** add url and exception field keys ([#111](https://github.com/0x67/observability/issues/111)) ([7a8e33a](https://github.com/0x67/observability/commit/7a8e33a53afe37e19a312f08e004b429537c78f9))
+* **core:** key latency and message counts by stage ([#115](https://github.com/0x67/observability/issues/115)) ([ea5f6ee](https://github.com/0x67/observability/commit/ea5f6ee5f71e1a51adc28168b570ca53ded5b092))
+
+
+### Documentation
+
+* **core:** bench and document stages ([#116](https://github.com/0x67/observability/issues/116)) ([d9b6c69](https://github.com/0x67/observability/commit/d9b6c692ca61f1f8055bf90645e3f9769aa06627))
+
 ## [0.4.1](https://github.com/0x67/observability/compare/observability-core-v0.4.0...observability-core-v0.4.1) (2026-12-06)
 
 
