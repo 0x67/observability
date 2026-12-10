@@ -6,10 +6,9 @@ The config types of the `observability` crate and the file formats they load fro
 
 `PipelineConfig` and its parts are plain data with no `opentelemetry` type in any field:
 `LoggingConfig` / `LogSink` / `LogSinkKind` / `LogFormat` / `Rotation` / `LineQueue` /
-`Overflow`, `TracingConfig` / `ExportBatch`, `MetricsConfig` / `MetricsExporter` /
-`PrometheusConfig` / `PrometheusHistograms` / `OtlpMetricsConfig`, and `OtlpConfig` /
-`OtlpProtocol` / `OtlpTls` /
-`TlsRoots` / `ClientCert`. The runtime gate helpers (`metrics_enabled`,
+`Overflow`, `TracingConfig` / `ExportBatch` / `SpanLimits`, `MetricsConfig` /
+`MetricsExporter` / `PrometheusConfig` / `PrometheusHistograms` / `OtlpMetricsConfig` /
+`OtlpTemporality`, and `OtlpConfig` / `OtlpProtocol` / `OtlpTls` / `TlsRoots` / `ClientCert`. The runtime gate helpers (`metrics_enabled`,
 `set_metrics_enabled`) and the whole `observability_core` crate are re-exported, so a binary
 drives the hot-path gate through `observability` without a second dependency line.
 

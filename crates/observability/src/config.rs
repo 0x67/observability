@@ -181,6 +181,22 @@ pub struct TracingConfig {
     /// and samples every span when it is unset.
     pub sample_ratio: Option<f64>,
     pub batch: ExportBatch,
+    pub span_limits: SpanLimits,
+}
+
+/// Most attributes, events and links one span keeps; the SDK drops the rest and exports how
+/// many it dropped. Each `None` leaves the limit to its `OTEL_SPAN_*_COUNT_LIMIT` env var,
+/// then 128.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default, deny_unknown_fields))]
+pub struct SpanLimits {
+    /// Replaces `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`.
+    pub attributes: Option<u32>,
+    /// Replaces `OTEL_SPAN_EVENT_COUNT_LIMIT`.
+    pub events: Option<u32>,
+    /// Replaces `OTEL_SPAN_LINK_COUNT_LIMIT`.
+    pub links: Option<u32>,
 }
 
 /// Export batching and the queue bound for one OTLP signal. These values replace the SDK's
@@ -323,6 +339,16 @@ pub struct OtlpMetricsConfig {
     /// overrides the env var. Delta suits a backend that computes increases between points, such
     /// as SigNoz, which otherwise misses what was counted before the first export.
     pub temporality: Option<OtlpTemporality>,
+    /// Time between metric exports. `None` leaves it to `OTEL_METRIC_EXPORT_INTERVAL`, then
+    /// 60 s. Zero fails the install, since the SDK would read it as unset.
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            rename = "export_interval_ms",
+            with = "crate::config::duration_ms::option"
+        )
+    )]
+    pub export_interval: Option<Duration>,
 }
 
 impl Default for OtlpMetricsConfig {
@@ -331,6 +357,7 @@ impl Default for OtlpMetricsConfig {
             histogram_bounds: observability_core::DEFAULT_BUCKETS_SECONDS.to_vec(),
             require_described: false,
             temporality: None,
+            export_interval: None,
         }
     }
 }

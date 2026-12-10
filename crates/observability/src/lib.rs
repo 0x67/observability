@@ -22,7 +22,7 @@ mod redact;
 pub use config::{
     ExportBatch, LineQueue, LogFormat, LogSink, LogSinkKind, LoggingConfig, MetricsConfig,
     MetricsExporter, OtlpMetricsConfig, Overflow, PipelineConfig, PrometheusConfig,
-    PrometheusHistograms, Rotation, TracingConfig,
+    PrometheusHistograms, Rotation, SpanLimits, TracingConfig,
 };
 #[cfg(feature = "otel")]
 pub use error::PropagationError;

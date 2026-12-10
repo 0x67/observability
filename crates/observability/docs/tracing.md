@@ -12,6 +12,11 @@ parent's decision, remote parents included. Init rejects a NaN ratio, or one out
 `0.0..=1.0`, with `PipelineError::SampleRatio`. With no ratio the SDK default sampler stays. It
 reads `OTEL_TRACES_SAMPLER`, which keeps the other samplers available.
 
+`TracingConfig::span_limits` caps the attributes, events and links one span keeps; the SDK
+drops the rest and exports how many it dropped. Each cap left `None` comes from
+`OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`, `OTEL_SPAN_EVENT_COUNT_LIMIT` or `OTEL_SPAN_LINK_COUNT_LIMIT`,
+and is 128 when that is unset too.
+
 ## Trace context propagation
 
 With tracing on, `init` sets the W3C trace context propagator as the process-wide OTel text map

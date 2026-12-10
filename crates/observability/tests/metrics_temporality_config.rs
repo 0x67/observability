@@ -6,7 +6,8 @@ mod http_collector;
 #[path = "support/metric_export.rs"]
 mod metric_export;
 
-use observability::OtlpTemporality;
+use observability::{OtlpMetricsConfig, OtlpTemporality};
+use opentelemetry_proto::tonic::metrics::v1::{AggregationTemporality, number_data_point::Value};
 
 // @lat: [[tests#OTLP metrics temporality#Config temporality overrides env]]
 #[test]
@@ -20,6 +21,16 @@ fn config_temporality_overrides_env() {
         );
     }
 
-    let sums = metric_export::export_counter(Some(OtlpTemporality::Delta));
-    metric_export::assert_one_delta_point(&sums);
+    let (guard, collector) = metric_export::start_counter(OtlpMetricsConfig {
+        temporality: Some(OtlpTemporality::Delta),
+        ..Default::default()
+    });
+    drop(guard);
+
+    assert_eq!(
+        metric_export::points(&collector),
+        [(AggregationTemporality::Delta, Some(Value::AsInt(5)))],
+        "{}",
+        collector.received_text()
+    );
 }

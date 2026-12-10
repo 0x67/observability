@@ -224,6 +224,14 @@ With pipeline level `info`, a stdout sink at `info`, and `TracingConfig::level` 
 
 With `sample_ratio` 0 the HTTP mock never receives the root span `root-span`. A span whose parent is a sampled remote span context arrives, so spans do reach the mock under this sampler.
 
+## Span limits
+
+`TracingConfig::span_limits` caps the attributes, events and links one span keeps, and each `None` leaves its cap to the `OTEL_SPAN_*_COUNT_LIMIT` env var. The test runs in its own binary with the gRPC collector.
+
+### Config limits override env
+
+With caps of 2 attributes, 1 event and 1 link in the config and 3, 2 and 2 in the env vars, a span with four fields, three events and three links reaches the collector with 2 attributes, `dropped_events_count: 2` and `dropped_links_count: 2`.
+
 ## Writer sink queue
 
 A stdout or rolling-file sink buffers at most its `LineQueue::lines`. These tests write 10 lines into a one-line queue whose output blocks until the test opens a gate.
@@ -476,6 +484,14 @@ Its one point is 5: the first delta point holds everything counted before the fi
 ### Config temporality overrides env
 
 With `temporality: Some(OtlpTemporality::Delta)` and the env var set to `cumulative`, the same counter still reaches the collector as one delta point of 5.
+
+## OTLP metrics export interval
+
+`OtlpMetricsConfig::export_interval` sets the time between metric exports, and `None` leaves it to `OTEL_METRIC_EXPORT_INTERVAL`. The test runs in its own binary with the HTTP collector from `tests/support/`.
+
+### Config interval overrides env
+
+With `export_interval` at 100 ms and `OTEL_METRIC_EXPORT_INTERVAL=60000`, a counter incremented by 5 reaches the collector within 5 s, while the guard is still alive, as a cumulative point of 5.
 
 ## OTLP config debug output
 
@@ -744,6 +760,10 @@ Tracing over HTTP to `http://exa mple:4318` returns `PipelineError::Exporter` wi
 `init_metrics` with OTLP bounds `[1.0, NaN]` returns `MetricsError::HistogramBounds` at index 1 with a NaN value, and `[2.0, 1.0]` returns it at index 1 with value 1.0.
 
 Both calls pass no `OtlpConfig`, which returns `MetricsError::Install` when the bounds check does not run first. The metrics gate is off after both calls.
+
+### Zero OTLP export interval fails the install
+
+`init_metrics` with an `export_interval` of zero returns `MetricsError::Install` naming `export_interval`, where the SDK would fall back to `OTEL_METRIC_EXPORT_INTERVAL` or 60 s. The metrics gate stays off.
 
 ### Endpoint with credentials returns exporter error without the secret
 
