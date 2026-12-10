@@ -313,12 +313,18 @@ pub struct OtlpMetricsConfig {
     /// above the one before, or `init_metrics` fails. An empty list exports a single bucket
     /// plus the count, sum, min and max.
     pub histogram_bounds: Vec<f64>,
+    /// Panic when a metric is first used without a `describe_*` call that gave it a unit and
+    /// a description. Off by default, which logs a `warn` once per metric name instead. Turn it
+    /// on in tests and CI: a backend can keep the first metadata it sees for a name, so a
+    /// metric exported once without them may keep the empty values after the code is fixed.
+    pub require_described: bool,
 }
 
 impl Default for OtlpMetricsConfig {
     fn default() -> Self {
         Self {
             histogram_bounds: observability_core::DEFAULT_BUCKETS_SECONDS.to_vec(),
+            require_described: false,
         }
     }
 }

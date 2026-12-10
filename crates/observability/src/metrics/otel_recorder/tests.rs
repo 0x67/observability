@@ -1,27 +1,34 @@
+use std::{
+    io,
+    sync::{Arc, Mutex, PoisonError},
+};
+
 use ::metrics::{
-    Unit, counter, describe_gauge, describe_histogram, gauge, histogram, with_local_recorder,
+    Unit, counter, describe_counter, describe_gauge, describe_histogram, gauge, histogram,
+    with_local_recorder,
 };
 use opentelemetry::{KeyValue, metrics::MeterProvider as _};
 use opentelemetry_sdk::metrics::{
     InMemoryMetricExporter, SdkMeterProvider,
     data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics, ScopeMetrics},
 };
+use tracing::{Dispatch, subscriber::NoSubscriber};
 
 use super::OtelRecorder;
 use crate::config::OtlpMetricsConfig;
 
-/// Records through an `OtelRecorder` with the default histogram bounds on a fresh provider and
-/// returns one flush's export.
+/// Records through an `OtelRecorder` with the default config on a fresh provider and returns
+/// one flush's export.
 fn export(record: impl FnOnce()) -> Vec<ResourceMetrics> {
-    export_with_bounds(OtlpMetricsConfig::default().histogram_bounds, record)
+    export_with(OtlpMetricsConfig::default(), record)
 }
 
-fn export_with_bounds(histogram_bounds: Vec<f64>, record: impl FnOnce()) -> Vec<ResourceMetrics> {
+fn export_with(config: OtlpMetricsConfig, record: impl FnOnce()) -> Vec<ResourceMetrics> {
     let exporter = InMemoryMetricExporter::default();
     let provider = SdkMeterProvider::builder()
         .with_periodic_exporter(exporter.clone())
         .build();
-    let recorder = OtelRecorder::new(provider.meter("observability"), histogram_bounds);
+    let recorder = OtelRecorder::new(provider.meter("observability"), config);
 
     with_local_recorder(&recorder, record);
     provider.force_flush().expect("in-memory flush succeeds");
@@ -130,7 +137,11 @@ fn histogram_reports_count_and_sum() {
 // @lat: [[tests#OTLP metrics recorder#Histogram exports the configured bounds]]
 #[test]
 fn histogram_exports_the_configured_bounds() {
-    let exported = export_with_bounds(vec![1e-7, 1e-6, 1e-5], || {
+    let config = OtlpMetricsConfig {
+        histogram_bounds: vec![1e-7, 1e-6, 1e-5],
+        ..Default::default()
+    };
+    let exported = export_with(config, || {
         histogram!("stage.seconds").record(5e-7);
     });
 
@@ -177,4 +188,86 @@ fn described_histogram_exports_ucum_unit_and_text() {
         (metric.unit(), metric.description()),
         ("By", "payload size")
     );
+}
+
+/// `fmt` output, kept in memory.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Captured {
+    fn text(&self) -> String {
+        let bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        String::from_utf8(bytes.clone()).expect("fmt writes UTF-8")
+    }
+}
+
+impl io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+// @lat: [[tests#OTLP metrics recorder#Undescribed metric warns once per name]]
+#[test]
+fn undescribed_metric_warns_once_per_name() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    // With one live dispatcher, tracing-core registers a callsite against the default of the
+    // thread that hits it first. Other tests here hit the same warn with a no-op default and
+    // would turn it off for this one, so a second dispatcher stays live until the end.
+    let _second = Dispatch::new(NoSubscriber::default());
+
+    tracing::subscriber::with_default(subscriber, || {
+        export(|| {
+            counter!("feed.undescribed", "venue" => "x").increment(1);
+            counter!("feed.undescribed", "venue" => "y").increment(1);
+            describe_gauge!("feed.unitless", "queue depth");
+            gauge!("feed.unitless").set(1.0);
+            describe_gauge!("feed.described", Unit::Count, "queue depth");
+            gauge!("feed.described").set(1.0);
+        });
+    });
+
+    let log = captured.text();
+    let lines_naming =
+        |name: &str| -> Vec<&str> { log.lines().filter(|line| line.contains(name)).collect() };
+    let undescribed = lines_naming("feed.undescribed");
+    assert_eq!(undescribed.len(), 1, "{log}");
+    assert!(
+        undescribed[0].contains(r#"missing="description and unit""#),
+        "{log}"
+    );
+    let unitless = lines_naming("feed.unitless");
+    assert_eq!(unitless.len(), 1, "{log}");
+    assert!(unitless[0].contains(r#"missing="unit""#), "{log}");
+    assert!(lines_naming("feed.described").is_empty(), "{log}");
+}
+
+// @lat: [[tests#OTLP metrics recorder#Required description panics on a metric without a unit]]
+#[test]
+#[should_panic(expected = "counter `feed.unitless` has no unit")]
+fn required_description_panics_on_a_metric_without_a_unit() {
+    let config = OtlpMetricsConfig {
+        require_described: true,
+        ..Default::default()
+    };
+    // the described counter comes first, so a check that misfires on it fails the test
+    export_with(config, || {
+        describe_counter!("feed.msgs", Unit::Count, "messages received");
+        counter!("feed.msgs").increment(1);
+        describe_counter!("feed.unitless", "messages without a unit");
+        counter!("feed.unitless").increment(1);
+    });
 }
