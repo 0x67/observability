@@ -1,6 +1,7 @@
 # Scrubs span and log attributes, and email addresses in log bodies, before export.
 # Run it as is, or copy the processors, in the same pipeline order, into the collector config
 # you already run, such as docs/otel-collector-agent.yaml.
+# Needs otelcol-contrib v0.144.0 or later, which names the HTTP exporter `otlp_http`.
 receivers:
   otlp:
     protocols:
@@ -42,7 +43,7 @@ processors:
   batch: {}
 
 exporters:
-  otlphttp:
+  otlp_http:
     endpoint: https://backend.example.com
 
 service:
@@ -50,8 +51,8 @@ service:
     traces:
       receivers: [otlp]
       processors: [redaction, attributes/scrub, transform/scrub, batch]
-      exporters: [otlphttp]
+      exporters: [otlp_http]
     logs:
       receivers: [otlp]
       processors: [redaction, attributes/scrub, transform/scrub, batch]
-      exporters: [otlphttp]
+      exporters: [otlp_http]
