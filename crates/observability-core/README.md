@@ -138,7 +138,7 @@ stop telemetry.
 
 <!-- x-release-please-start-version -->
 ```toml
-observability-core = { git = "...", tag = "observability-core-v0.4.1", features = ["flush-tokio"] }
+observability-core = { git = "...", tag = "observability-core-v0.5.0", features = ["flush-tokio"] }
 ```
 <!-- x-release-please-end -->
 
