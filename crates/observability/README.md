@@ -46,8 +46,9 @@ Installs the `metrics`-facade global recorder chosen by `MetricsExporter`:
   (`s`, `By`, `1`). Histograms use the bucket bounds in `histogram_bounds`, by default
   the same seconds buckets as the Prometheus arm. A service that times sub-millisecond work
   sets its own list, such as `[1e-7, 2.5e-7, 5e-7, 1e-6, ..., 5.0, 10.0]`. Counters and
-  histograms export cumulative totals unless `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`
-  is `delta` or `lowmemory`. SigNoz computes a counter's increase between exported points, so on
+  histograms export cumulative totals unless `temporality` is `delta`, or, with `temporality`
+  left `None`, `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` is. `low_memory` (`lowmemory`
+  in the env var) turns only histograms to delta. SigNoz computes a counter's increase between exported points, so on
   a cumulative series it misses what was counted before the first export; delta sends each
   interval's increase instead.
 

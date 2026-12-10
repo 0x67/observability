@@ -33,7 +33,9 @@ pub use metrics::{RuntimeMetricsGuard, observe_runtime};
 // hot-path gate lives in the leaf crate; re-export so a binary drives it through `observability`.
 pub use observability_core;
 pub use observability_core::{metrics_enabled, set_metrics_enabled};
-pub use otlp::{ClientCert, OtlpCompression, OtlpConfig, OtlpProtocol, OtlpTls, TlsRoots};
+pub use otlp::{
+    ClientCert, OtlpCompression, OtlpConfig, OtlpProtocol, OtlpTemporality, OtlpTls, TlsRoots,
+};
 pub use pipeline::{Dropped, LevelHandle, PipelineGuard, init_pipeline};
 
 /// Internals that `benches/level_filter.rs` measures. Not public API, and no semver promise.
