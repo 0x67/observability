@@ -286,7 +286,7 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
    | Metrics | OTLP push | A failed export is retried, then dropped. Counters and histograms carry cumulative totals, the SDK default `Temporality::Cumulative` | The next export that succeeds carries the totals; gauge values between exports are gone |
    | Traces | OTLP | Spans wait in the batch queue, `TracingConfig::batch` (2,048 spans by default). A failed export is retried, then its batch is dropped and counted in `observability.dropped` | Spans dropped during the outage are gone |
    | Logs | OTLP sink | The same, with `LoggingConfig::otlp_batch` | Records dropped during the outage are gone |
-   | Logs | Rolling file | Lines stay on disk. The writer drops a line only when its `LineQueue` is full | A collector `filelog` receiver reads the backlog from its stored offset |
+   | Logs | Rolling file | Lines stay on disk. The writer drops a line only when its `LineQueue` is full | A collector `file_log` receiver reads the backlog from its stored offset |
    | Logs | Stdout | What the container runtime's log driver keeps | Depends on the log driver |
 
    The crate README's [Shared OTLP](crates/observability#shared-otlp) section has the retry
@@ -295,15 +295,17 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
 
    For delivery across an outage, run an OTel Collector agent next to the service and point the
    crate at it. [`docs/otel-collector-agent.yaml`](docs/otel-collector-agent.yaml) keeps the
-   exporter queue and the `filelog` offsets on disk through the `file_storage` extension, and
+   exporter queue and the `file_log` offsets on disk through the `file_storage` extension, and
    retries failed exports. It also collects the host's CPU, memory, load, filesystem, disk, and
    network metrics, and adds the OS host name as `host.name` to every signal that has none:
 
    ```yaml
    # A collector agent next to the service: it keeps the export queue and the log file offsets on
    # disk, so queued data survives a backend outage and an agent restart.
-   # Send logs one way: the OTLP log sink, or a rolling-file sink that filelog reads. With both,
+   # Send logs one way: the OTLP log sink, or a rolling-file sink that file_log reads. With both,
    # every line arrives twice.
+   # Needs otelcol-contrib v0.153.0 or later: older releases don't know the names `file_log`,
+   # `host_metrics`, and `resource_detection`.
    extensions:
      file_storage:
        directory: /var/lib/otelcol/file_storage
@@ -317,7 +319,7 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
          http:
            endpoint: 127.0.0.1:4318
      # the rolling-file sink's `dir` and `prefix`; its files are named `<prefix>.<date>`
-     filelog:
+     file_log:
        include: [/var/log/my-service/app*]
        # read what the sink wrote before the agent's first start; after that the stored offsets apply
        start_at: beginning
@@ -326,7 +328,7 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
          - type: json_parser
      # host CPU, memory, load, filesystem, disk, and network; in a container it needs the host's
      # root filesystem mounted and `root_path` set
-     hostmetrics:
+     host_metrics:
        collection_interval: 30s
        scrapers:
          cpu: {}
@@ -338,14 +340,14 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
 
    processors:
      # host.name from the OS, the source the crate uses; keeps every attribute the app sent
-     resourcedetection:
+     resource_detection:
        detectors: [system]
        system:
          hostname_sources: [os]
        override: false
 
    exporters:
-     otlp:
+     otlp_grpc:
        endpoint: backend.example.com:4317
        sending_queue:
          enabled: true
@@ -358,16 +360,16 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
      pipelines:
        traces:
          receivers: [otlp]
-         processors: [resourcedetection]
-         exporters: [otlp]
+         processors: [resource_detection]
+         exporters: [otlp_grpc]
        metrics:
-         receivers: [otlp, hostmetrics]
-         processors: [resourcedetection]
-         exporters: [otlp]
+         receivers: [otlp, host_metrics]
+         processors: [resource_detection]
+         exporters: [otlp_grpc]
        logs:
-         receivers: [otlp, filelog]
-         processors: [resourcedetection]
-         exporters: [otlp]
+         receivers: [otlp, file_log]
+         processors: [resource_detection]
+         exporters: [otlp_grpc]
    ```
 
 ## Feature model

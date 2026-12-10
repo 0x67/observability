@@ -1,7 +1,9 @@
 # A collector agent next to the service: it keeps the export queue and the log file offsets on
 # disk, so queued data survives a backend outage and an agent restart.
-# Send logs one way: the OTLP log sink, or a rolling-file sink that filelog reads. With both,
+# Send logs one way: the OTLP log sink, or a rolling-file sink that file_log reads. With both,
 # every line arrives twice.
+# Needs otelcol-contrib v0.153.0 or later: older releases don't know the names `file_log`,
+# `host_metrics`, and `resource_detection`.
 extensions:
   file_storage:
     directory: /var/lib/otelcol/file_storage
@@ -15,7 +17,7 @@ receivers:
       http:
         endpoint: 127.0.0.1:4318
   # the rolling-file sink's `dir` and `prefix`; its files are named `<prefix>.<date>`
-  filelog:
+  file_log:
     include: [/var/log/my-service/app*]
     # read what the sink wrote before the agent's first start; after that the stored offsets apply
     start_at: beginning
@@ -24,7 +26,7 @@ receivers:
       - type: json_parser
   # host CPU, memory, load, filesystem, disk, and network; in a container it needs the host's
   # root filesystem mounted and `root_path` set
-  hostmetrics:
+  host_metrics:
     collection_interval: 30s
     scrapers:
       cpu: {}
@@ -36,14 +38,14 @@ receivers:
 
 processors:
   # host.name from the OS, the source the crate uses; keeps every attribute the app sent
-  resourcedetection:
+  resource_detection:
     detectors: [system]
     system:
       hostname_sources: [os]
     override: false
 
 exporters:
-  otlp:
+  otlp_grpc:
     endpoint: backend.example.com:4317
     sending_queue:
       enabled: true
@@ -56,13 +58,13 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [resourcedetection]
-      exporters: [otlp]
+      processors: [resource_detection]
+      exporters: [otlp_grpc]
     metrics:
-      receivers: [otlp, hostmetrics]
-      processors: [resourcedetection]
-      exporters: [otlp]
+      receivers: [otlp, host_metrics]
+      processors: [resource_detection]
+      exporters: [otlp_grpc]
     logs:
-      receivers: [otlp, filelog]
-      processors: [resourcedetection]
-      exporters: [otlp]
+      receivers: [otlp, file_log]
+      processors: [resource_detection]
+      exporters: [otlp_grpc]

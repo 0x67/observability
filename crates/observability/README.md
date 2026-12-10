@@ -323,7 +323,7 @@ StatefulSet pod name, keeps them. Detection never adds the command line, the exe
 or an environment value.
 
 `host.name` leaves the host with every export. Turn detection off when the collector adds
-identity itself, for example with its `resourcedetection` processor, or when the host name
+identity itself, for example with its `resource_detection` processor, or when the host name
 must not leave the host:
 
 ```rust
