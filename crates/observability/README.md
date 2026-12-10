@@ -269,6 +269,36 @@ default policy. All attempts for one batch share `OtlpConfig::timeout`. A span o
 that still fails is dropped and counted as `export_failed` (see
 [Delivery limits](#delivery-limits)). The policy has no setting.
 
+### Environment
+
+Set the deployment environment as a `resource` pair under the semantic-convention key
+`deployment.environment.name`:
+
+```rust
+use observability::OtlpConfig;
+
+let otlp = OtlpConfig {
+    endpoint: "http://collector:4318".to_owned(),
+    resource: [
+        ("deployment.environment.name".to_owned(), "prod".to_owned()),
+        // the older key, which SigNoz filters on
+        ("deployment.environment".to_owned(), "prod".to_owned()),
+    ]
+    .into(),
+    ..Default::default()
+};
+```
+
+The same pairs can come from the process environment, with no code change:
+`OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=prod,deployment.environment=prod`. A key
+set in `resource` replaces the same key from the variable.
+
+SigNoz's [Services list](https://signoz.io/docs/userguide/metrics/) and
+[Service Map](https://signoz.io/docs/userguide/service-map/) filter by environment on the older
+`deployment.environment` key, and its docs don't mention `deployment.environment.name`. A
+service that reports to SigNoz sets both keys, as above. A backend that reads the current key
+needs only `deployment.environment.name`.
+
 ### Instance identity
 
 Every OTLP resource carries three attributes that tell apart replicas sharing one config:
@@ -541,7 +571,7 @@ service_name = "feed-handler"
 endpoint = "https://collector.example:4318"
 timeout_ms = 5000
 headers = { authorization = "Bearer <token>" }
-resource = { "deployment.environment" = "prod" }
+resource = { "deployment.environment.name" = "prod" }
 
 [[pipeline.logging.sinks]]
 kind = "stdout"
@@ -613,6 +643,50 @@ Header names match in any case. Without a valid `traceparent`, the span keeps it
 and the call returns `Ok`. Entering the span or reading its headers starts its OTel context and
 fixes its parent, so a later `set_parent_from_headers` returns
 `PropagationError::AlreadyStarted`. Baggage and other propagators are not covered.
+
+For one service's call to another, open a client span around the outgoing request and a server
+span around the incoming one:
+
+```rust,no_run
+use observability::{
+    PropagationError,
+    observability_core::field,
+    propagation::{set_parent_from_headers, trace_headers},
+};
+
+// the caller; `send` is the app's HTTP client call and returns the status code
+fn get_quote(url: &str, host: &str, send: impl FnOnce(&[(String, String)]) -> u16) {
+    let span = tracing::info_span!(
+        "GET",
+        otel.kind = "client",
+        { field::HTTP_REQUEST_METHOD } = "GET",
+        { field::URL_FULL } = url,
+        { field::SERVER_ADDRESS } = host,
+        { field::HTTP_RESPONSE_STATUS_CODE } = tracing::field::Empty,
+    );
+    let headers = trace_headers(&span);
+    let status = send(&headers);
+    span.record(field::HTTP_RESPONSE_STATUS_CODE, status);
+}
+
+// the called service
+fn serve_quote(incoming: &[(&str, &str)]) -> Result<(), PropagationError> {
+    let span = tracing::info_span!(
+        "GET /quote",
+        otel.kind = "server",
+        { field::HTTP_ROUTE } = "/quote",
+    );
+    set_parent_from_headers(&span, incoming.iter().copied())?;
+    let _entered = span.enter();
+    Ok(())
+}
+```
+
+The trace layer reads `otel.kind` as the span kind and doesn't export it as an attribute, so
+`field` has no constant for it. SigNoz lists client spans that have `server.address` and
+`url.full` on its [External API](https://signoz.io/docs/external-api-monitoring/setup/) page, and
+a service map links the two services through the server span's parent. A service whose HTTP
+client or server middleware already opens these spans doesn't need its own.
 
 ## Log level precedence
 
