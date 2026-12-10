@@ -149,6 +149,33 @@ impl OtlpCompression {
     }
 }
 
+/// What each OTLP metric point counts. `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`
+/// spells the same values `cumulative`, `delta` and `lowmemory`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum OtlpTemporality {
+    /// Each point holds the total since the exporter started.
+    Cumulative,
+    /// Each point holds the change since the previous export.
+    Delta,
+    /// Delta for histograms only. The recorder builds counters as observable instruments,
+    /// which this keeps cumulative.
+    LowMemory,
+}
+
+#[cfg(feature = "metrics-otel")]
+impl OtlpTemporality {
+    fn to_otlp(self) -> opentelemetry_sdk::metrics::Temporality {
+        use opentelemetry_sdk::metrics::Temporality;
+        match self {
+            Self::Cumulative => Temporality::Cumulative,
+            Self::Delta => Temporality::Delta,
+            Self::LowMemory => Temporality::LowMemory,
+        }
+    }
+}
+
 #[cfg(feature = "otel")]
 impl OtlpConfig {
     /// Span exporter for `protocol`, with its I/O on `runtime`.
@@ -168,21 +195,24 @@ impl OtlpConfig {
         }
     }
 
-    /// Metric exporter for `protocol`, with its I/O on `runtime`. It doesn't set a temporality, so
-    /// opentelemetry-otlp reads `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` and falls
-    /// back to cumulative.
+    /// Metric exporter for `protocol`, with its I/O on `runtime`. A set `temporality` overrides
+    /// `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`. With `None`, opentelemetry-otlp
+    /// reads the env var and falls back to cumulative.
     #[cfg(feature = "metrics-otel")]
     pub(crate) fn metric_exporter(
         &self,
         runtime: &ExportRuntime,
+        temporality: Option<OtlpTemporality>,
     ) -> Result<opentelemetry_otlp::MetricExporter, OtlpError> {
         use opentelemetry_otlp::MetricExporter;
+        let builder = match temporality {
+            Some(temporality) => MetricExporter::builder().with_temporality(temporality.to_otlp()),
+            None => MetricExporter::builder(),
+        };
         match self.protocol {
-            OtlpProtocol::Grpc => self.grpc(MetricExporter::builder().with_tonic(), runtime, |b| {
-                b.build()
-            }),
+            OtlpProtocol::Grpc => self.grpc(builder.with_tonic(), runtime, |b| b.build()),
             OtlpProtocol::HttpProtobuf => self
-                .http(MetricExporter::builder().with_http(), runtime, METRICS_PATH)?
+                .http(builder.with_http(), runtime, METRICS_PATH)?
                 .build()
                 .map_err(OtlpError::build),
         }

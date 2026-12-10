@@ -283,7 +283,7 @@ See [`lat.md/lat.md`](lat.md/lat.md) for the full design intent and the per-subs
    | Signal | Path | During the outage | After it ends |
    | --- | --- | --- | --- |
    | Metrics | Prometheus pull | The recorder keeps running totals in the process; a missed scrape loses resolution only | The next scrape returns the full totals |
-   | Metrics | OTLP push | A failed export is retried, then dropped. Counters and histograms carry cumulative totals unless `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` asks for `delta` | Cumulative: the next export that succeeds carries the totals. Delta: the dropped exports' increments are gone. Gauge values between exports are gone either way |
+   | Metrics | OTLP push | A failed export is retried, then dropped. Counters and histograms carry cumulative totals unless `OtlpMetricsConfig::temporality`, or `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` when it is `None`, asks for `delta` | Cumulative: the next export that succeeds carries the totals. Delta: the dropped exports' increments are gone. Gauge values between exports are gone either way |
    | Traces | OTLP | Spans wait in the batch queue, `TracingConfig::batch` (2,048 spans by default). A failed export is retried, then its batch is dropped and counted in `observability.dropped` | Spans dropped during the outage are gone |
    | Logs | OTLP sink | The same, with `LoggingConfig::otlp_batch` | Records dropped during the outage are gone |
    | Logs | Rolling file | Lines stay on disk. The writer drops a line only when its `LineQueue` is full | A collector `file_log` receiver reads the backlog from its stored offset |
