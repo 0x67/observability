@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/0x67/observability/compare/observability-core-v0.5.0...observability-core-v0.5.1) (2026-12-10)
+
+
+### Documentation
+
+* **observability:** split the readmes into topic pages ([#124](https://github.com/0x67/observability/issues/124)) ([e1da074](https://github.com/0x67/observability/commit/e1da074bad9780b38fbb831844b891a5ab7a436e))
+
 ## [0.5.0](https://github.com/0x67/observability/compare/observability-core-v0.4.1...observability-core-v0.5.0) (2026-12-10)
 
 

@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.0](https://github.com/0x67/observability/compare/observability-v0.7.0...observability-v0.8.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **observability:** warn on or reject otlp headers from env vars ([#127](https://github.com/0x67/observability/issues/127))
+* **observability:** add export interval and span limits to config ([#126](https://github.com/0x67/observability/issues/126))
+
+### Features
+
+* **observability:** add export interval and span limits to config ([#126](https://github.com/0x67/observability/issues/126)) ([aef17ac](https://github.com/0x67/observability/commit/aef17ac4c4a3495840dea84d418cbe4ca5167306))
+* **observability:** set the otlp metrics temporality in config ([#125](https://github.com/0x67/observability/issues/125)) ([2315fa2](https://github.com/0x67/observability/commit/2315fa234a639314f7ae8219c883c08834780407))
+* **observability:** warn on or reject otlp headers from env vars ([#127](https://github.com/0x67/observability/issues/127)) ([8c8daff](https://github.com/0x67/observability/commit/8c8daffbc0603ce54da083292d7d6d8bfeb93956))
+
+
+### Bug fixes
+
+* **observability:** honor the otlp metrics temporality env var ([#123](https://github.com/0x67/observability/issues/123)) ([d0dabbf](https://github.com/0x67/observability/commit/d0dabbf9519a2a419e2c9814e879b694f19d9844))
+* **observability:** keep the panic location on the exception span event ([#120](https://github.com/0x67/observability/issues/120)) ([420e717](https://github.com/0x67/observability/commit/420e7178ea30ae46a87cf67b385f313550b7c212))
+
+
+### Documentation
+
+* **observability:** split the readmes into topic pages ([#124](https://github.com/0x67/observability/issues/124)) ([e1da074](https://github.com/0x67/observability/commit/e1da074bad9780b38fbb831844b891a5ab7a436e))
+* **readme:** rename collector components to their snake_case names ([#122](https://github.com/0x67/observability/issues/122)) ([cf78c1f](https://github.com/0x67/observability/commit/cf78c1fc390e46f78c08ff4adb9828e8a69644d3))
+
 ## [0.7.0](https://github.com/0x67/observability/compare/observability-v0.6.0...observability-v0.7.0) (2026-12-10)
 
 

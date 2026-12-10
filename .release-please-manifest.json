@@ -1,4 +1,4 @@
 {
-  "crates/observability": "0.7.0",
-  "crates/observability-core": "0.5.0"
+  "crates/observability": "0.8.0",
+  "crates/observability-core": "0.5.1"
 }
