@@ -156,7 +156,7 @@ The detected values merge first, so `OTEL_RESOURCE_ATTRIBUTES` and then `OtlpCon
 
 The crate redacts only its own config: `OtlpConfig`'s `Debug` hides header values, and init rejects an endpoint with credentials. Application values are left to secret types in the app and to an OTel Collector.
 
-The `## Redaction` section of [[crates/observability/README.md]] covers `secrecy::SecretString` and `veil::Redact`, the collector config in `docs/otel-collector-redaction.yaml`, and why an `http://` endpoint suits only a collector on the same host. It also lists what the crate never redacts: log messages, OTLP log bodies, span names, span event names, metric labels, and resource attributes.
+[[crates/observability/docs/redaction.md]] covers `secrecy::SecretString` and `veil::Redact`, the collector config in `docs/otel-collector-redaction.yaml`, and why an `http://` endpoint suits only a collector on the same host. It also lists what the crate never redacts: log messages, OTLP log bodies, span names, span event names, metric labels, and resource attributes.
 
 ## Bounded delivery and drop counters
 
@@ -174,7 +174,7 @@ The SDK drops on a full channel with only a log line, so the bounded processor d
 
 The OTLP log sink has the same chain, [[crates/observability/src/pipeline/bounded/logs.rs#BoundedLogProcessor]] in front of `BatchLogProcessor`, bounded by `LoggingConfig::otlp_batch`, whose default delay is 1 s, the SDK log default. `OTEL_BLRP_*` is not read either. The log exporter counts a batch with `batch.iter().count()`, since `LogBatch` has no `len()`.
 
-The crate doesn't spool to disk or retry beyond the exporter's default policy, so a batch that still fails after that policy is lost. Delivery across a collector or backend outage is left to a collector agent next to the service: `docs/otel-collector-agent.yaml` keeps the agent's export queue and its `file_log` offsets on disk, and the `## Operational notes` section of [[README.md]] shows what an outage costs each signal. The same agent collects host metrics with the `host_metrics` receiver (cpu, memory, load, filesystem, disk, and network scrapers), and its `resource_detection` processor fills `host.name` from the OS, the source the crate's instance detection reads, on every pipeline without overriding attributes the app sent.
+The crate doesn't spool to disk or retry beyond the exporter's default policy, so a batch that still fails after that policy is lost. Delivery across a collector or backend outage is left to a collector agent next to the service: `docs/otel-collector-agent.yaml` keeps the agent's export queue and its `file_log` offsets on disk, and [[docs/operations.md]] shows what an outage costs each signal. The same agent collects host metrics with the `host_metrics` receiver (cpu, memory, load, filesystem, disk, and network scrapers), and its `resource_detection` processor fills `host.name` from the OS, the source the crate's instance detection reads, on every pipeline without overriding attributes the app sent.
 
 ## Trace context propagation
 
@@ -201,3 +201,4 @@ The opentelemetry crates (0.33), `tracing-opentelemetry` (0.34), `opentelemetry-
 Related sections outside this file:
 
 - [[tests]] documents test specifications for the runtime gate, sampler, per-thread counters, and histogram merge.
+- User documentation is outside this directory. The root `README.md` has the crate choice, the feature list, a first setup and the compatibility table. [[crates/observability/README.md]] describes the two subsystems, the feature model and the errors, and links one page per topic under `crates/observability/docs/`. `docs/operations.md` covers running in production, `crates/observability-core/BENCHMARKS.md` the cost of the hot-path calls, and `CONTRIBUTING.md` the checks. `crates/observability/src/lib.rs` includes every page that has a Rust example under `cfg(doctest)`.
