@@ -48,7 +48,8 @@ Installs the `metrics`-facade global recorder chosen by `MetricsExporter`:
   sets its own list, such as `[1e-7, 2.5e-7, 5e-7, 1e-6, ..., 5.0, 10.0]`. Counters and
   histograms export cumulative totals unless `temporality` is `delta`, or, with `temporality`
   left `None`, `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` is. `low_memory` (`lowmemory`
-  in the env var) turns only histograms to delta. SigNoz computes a counter's increase between exported points, so on
+  in the env var) turns only histograms to delta. `export_interval` sets the time between
+  exports; left `None`, it comes from `OTEL_METRIC_EXPORT_INTERVAL`, then 60 s. SigNoz computes a counter's increase between exported points, so on
   a cumulative series it misses what was counted before the first export; delta sends each
   interval's increase instead.
 

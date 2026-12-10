@@ -13,7 +13,7 @@ use std::sync::Arc;
 #[cfg(feature = "metrics-otel")]
 use opentelemetry::metrics::MeterProvider as _;
 #[cfg(feature = "metrics-otel")]
-use opentelemetry_sdk::metrics::SdkMeterProvider;
+use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 
 #[cfg(feature = "metrics-prom")]
 use crate::config::PrometheusHistograms;
@@ -208,6 +208,14 @@ fn install_otlp(
     service_name: &str,
 ) -> Result<MetricsGuard, MetricsError> {
     check_histogram_bounds(&cfg.histogram_bounds)?;
+    if cfg
+        .export_interval
+        .is_some_and(|interval| interval.is_zero())
+    {
+        return Err(MetricsError::Install(
+            "OtlpMetricsConfig::export_interval must be above zero".into(),
+        ));
+    }
     let otlp = otlp.ok_or_else(|| {
         MetricsError::Install("otlp exporter requested but no OtlpConfig was provided".into())
     })?;
@@ -215,8 +223,14 @@ fn install_otlp(
     let exporter = otlp
         .metric_exporter(&runtime, cfg.temporality)
         .map_err(MetricsError::Exporter)?;
+    // without an interval set, the reader keeps the one it read from OTEL_METRIC_EXPORT_INTERVAL
+    let reader = PeriodicReader::builder(exporter);
+    let reader = match cfg.export_interval {
+        Some(interval) => reader.with_interval(interval),
+        None => reader,
+    };
     let provider = SdkMeterProvider::builder()
-        .with_periodic_exporter(exporter)
+        .with_reader(reader.build())
         .with_resource(otlp.otel_resource(service_name))
         .build();
     let recorder = otel_recorder::OtelRecorder::new(provider.meter("observability"), cfg);
@@ -322,6 +336,32 @@ mod tests {
 
         assert!(
             matches!(result, Err(MetricsError::Exporter(OtlpError::Build(_)))),
+            "{:?}",
+            result.err()
+        );
+        assert!(!observability_core::metrics_enabled());
+    }
+
+    // @lat: [[tests#Init contract#Zero OTLP export interval fails the install]]
+    #[cfg(feature = "metrics-otel")]
+    #[test]
+    fn zero_otlp_export_interval_fails_the_install() {
+        use std::time::Duration;
+
+        let _lock = GATE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let otlp = OtlpConfig::default();
+        let cfg = MetricsConfig {
+            exporter: MetricsExporter::Otlp(OtlpMetricsConfig {
+                export_interval: Some(Duration::ZERO),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        let result = init_metrics(cfg, Some(&otlp), "metrics-test");
+
+        assert!(
+            matches!(&result, Err(MetricsError::Install(e)) if e.to_string().contains("export_interval")),
             "{:?}",
             result.err()
         );

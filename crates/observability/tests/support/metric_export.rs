@@ -4,23 +4,26 @@ use std::time::Duration;
 
 use metrics::{Unit, counter, describe_counter};
 use observability::{
-    MetricsConfig, MetricsExporter, ObsConfig, OtlpConfig, OtlpMetricsConfig, OtlpProtocol,
-    OtlpTemporality, PipelineConfig, init,
+    MetricsConfig, MetricsExporter, ObsConfig, ObsGuard, OtlpConfig, OtlpMetricsConfig,
+    OtlpProtocol, PipelineConfig, init,
 };
 use opentelemetry_proto::tonic::{
     collector::metrics::v1::ExportMetricsServiceRequest,
-    metrics::v1::{AggregationTemporality, Sum, metric::Data, number_data_point::Value},
+    metrics::v1::{AggregationTemporality, metric::Data, number_data_point::Value},
 };
 use prost::Message;
 
+use super::http_collector::{self, HttpCollector};
+
 const COUNTER: &str = "records_seen";
 
-/// Increments a counter by 5, drops the guard, and returns every sum the collector got for it.
-pub fn export_counter(temporality: Option<OtlpTemporality>) -> Vec<Sum> {
-    let (base, collector) = super::http_collector::start(None, 0);
+/// Installs OTLP metrics with `metrics` and increments a counter by 5. The collector gets it
+/// at the next export, and at the latest when the guard drops.
+pub fn start_counter(metrics: OtlpMetricsConfig) -> (ObsGuard, HttpCollector) {
+    let (base, collector) = http_collector::start(None, 0);
     let cfg = ObsConfig {
         pipeline: PipelineConfig {
-            service_name: "temporality".to_owned(),
+            service_name: "metric-export".to_owned(),
             otlp: Some(OtlpConfig {
                 endpoint: base,
                 protocol: OtlpProtocol::HttpProtobuf,
@@ -32,10 +35,7 @@ pub fn export_counter(temporality: Option<OtlpTemporality>) -> Vec<Sum> {
             ..Default::default()
         },
         metrics: Some(MetricsConfig {
-            exporter: MetricsExporter::Otlp(OtlpMetricsConfig {
-                temporality,
-                ..Default::default()
-            }),
+            exporter: MetricsExporter::Otlp(metrics),
             ..Default::default()
         }),
     };
@@ -43,9 +43,12 @@ pub fn export_counter(temporality: Option<OtlpTemporality>) -> Vec<Sum> {
     let guard = init(cfg).expect("observability installs");
     describe_counter!(COUNTER, Unit::Count, "records seen");
     counter!(COUNTER).increment(5);
-    drop(guard);
+    (guard, collector)
+}
 
-    let sums: Vec<_> = bodies(&collector.received_bytes())
+/// The temporality and value of every counter point the collector has received so far.
+pub fn points(collector: &HttpCollector) -> Vec<(AggregationTemporality, Option<Value>)> {
+    bodies(&collector.received_bytes())
         .map(|body| ExportMetricsServiceRequest::decode(body).expect("the body is OTLP"))
         .flat_map(|request| request.resource_metrics)
         .flat_map(|resource| resource.scope_metrics)
@@ -55,25 +58,14 @@ pub fn export_counter(temporality: Option<OtlpTemporality>) -> Vec<Sum> {
             Some(Data::Sum(sum)) => Some(sum),
             _ => None,
         })
-        .collect();
-    assert!(!sums.is_empty(), "{}", collector.received_text());
-    sums
-}
-
-/// Asserts that `sums` are delta sums with one point of 5 between them.
-pub fn assert_one_delta_point(sums: &[Sum]) {
-    assert!(
-        sums.iter()
-            .all(|sum| sum.aggregation_temporality == AggregationTemporality::Delta as i32),
-        "{sums:?}"
-    );
-    // the first delta point holds everything counted before the first export
-    let values: Vec<_> = sums
-        .iter()
-        .flat_map(|sum| &sum.data_points)
-        .map(|point| point.value)
-        .collect();
-    assert_eq!(values, [Some(Value::AsInt(5))], "{sums:?}");
+        .flat_map(|sum| {
+            let temporality = AggregationTemporality::try_from(sum.aggregation_temporality)
+                .expect("a known temporality");
+            sum.data_points
+                .into_iter()
+                .map(move |point| (temporality, point.value))
+        })
+        .collect()
 }
 
 /// The body of each request in `received`, cut by its `content-length`.

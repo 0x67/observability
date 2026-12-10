@@ -189,6 +189,20 @@ fn build_tracer_provider(
         ))),
         None => builder,
     };
+    // a limit left unset keeps the value the SDK read from its OTEL_SPAN_*_COUNT_LIMIT var
+    let limits = &tracing.span_limits;
+    let builder = match limits.attributes {
+        Some(max) => builder.with_max_attributes_per_span(max),
+        None => builder,
+    };
+    let builder = match limits.events {
+        Some(max) => builder.with_max_events_per_span(max),
+        None => builder,
+    };
+    let builder = match limits.links {
+        Some(max) => builder.with_max_links_per_span(max),
+        None => builder,
+    };
 
     Ok(builder.build())
 }
