@@ -146,7 +146,7 @@ pub(super) fn install(targets: Arc<FlushTargets>) {
         record(info, message);
         #[cfg(feature = "otel")]
         if traced {
-            exception::record(message);
+            exception::record(message, info.location());
         }
         // an unwinding panic usually ends one thread or task, and the guard's drop still
         // exports the last batch; an abort never reaches that drop

@@ -621,7 +621,7 @@ The collector also has `exception.type`, a key that only the exception span even
 
 With tracing over gRPC and no log sinks, a worker panics with `exception-boom` inside span `panic-work`. The gRPC mock receives that span and no span named `panic`.
 
-The span holds events `thread panicked` and `exception`, `exception.type` = `panic`, `exception.message` = `exception-boom`, and status Error with message `exception-boom`. The support file `span_text.rs` cuts each span's text out of the collector's record. Each check reads one span's events and status.
+The span holds an `exception` event with `exception.type` = `panic`, `exception.message` = `exception-boom`, and `code.file.path` = this file with `code.line.number` and `code.column.number`, and status Error with message `exception-boom`. It holds no `thread panicked` event, and every `code.file.path` in it names this file, so the trace layer added no `panic.rs` location. A backtrace under `RUST_BACKTRACE` names `panic.rs` too, so the check reads only `code.file.path` values. The support file `span_text.rs` cuts each span's text out of the collector's record. Each check reads one span's events and status.
 
 ### Panic outside span exports panic span
 

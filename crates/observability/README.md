@@ -146,13 +146,19 @@ one `error` event with target `panic` and the message `thread panicked`, sent to
 
 With `tracing` set, the hook also records the panic as a span event named `exception`, which
 trace backends list as the span's exception. It holds `exception.type` = `panic`,
-`exception.message`, and `exception.stacktrace` when `RUST_BACKTRACE` or `RUST_LIB_BACKTRACE`
-turns on backtrace capture. The event goes to the span the panicking thread is in, when the
-trace layer records that span, and the hook sets the span's status to Error with the panic
-message. A panic outside any recorded span gets its own root span named `panic`, with target
-`panic`, that holds the exception. A bunyan sink prints `[PANIC - START]` and `[PANIC - END]`
-lines for that span. The `thread panicked` event is the same either way, so log sinks print each
-panic once.
+`exception.message`, the panic's `code.file.path`, `code.line.number`, and `code.column.number`,
+and `exception.stacktrace` when `RUST_BACKTRACE` or `RUST_LIB_BACKTRACE` turns on backtrace
+capture. The event goes to the span the panicking thread is in, when the trace layer records
+that span, and the hook sets the span's status to Error with the panic message. A panic outside
+any recorded span gets its own root span named `panic`, with target `panic`, that holds the
+exception. A bunyan sink prints `[PANIC - START]` and `[PANIC - END]` lines for that span.
+
+The `thread panicked` event is the same either way and reaches the log sinks and the OTLP log
+exporter, so each panic is logged once. The trace layer leaves out every event with target
+`panic`, an app's own included. On a span, the trace layer would add the hook's own
+`code.file.path` and `code.line.number` after the event's fields, and backends keep the last
+value, so the panic's location would be lost. The `exception` event is the span's one record of
+the panic.
 
 After the event, the hook calls the hook that was set before `init_pipeline`, so the default
 stderr message and a crash reporter's hook still run. A hook set after init replaces this one.

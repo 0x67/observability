@@ -14,7 +14,7 @@ use super::{
     BoxedLayer, SinkFilter,
     bounded::{BoundedSpanProcessor, bounded_span_chain},
     dropped::DropCounters,
-    filter::ExporterThreadFilter,
+    filter::{ExporterThreadFilter, PanicEventFilter},
     level::Levels,
     panic::Providers,
 };
@@ -140,12 +140,13 @@ pub(super) fn otel_layers(
     }))
 }
 
-/// The OTel span layer, filtered by `filter` and with exporter threads dropped.
+/// The OTel span layer, filtered by `filter`, without exporter threads or the panic hook's
+/// events.
 fn trace_layer(provider: &SdkTracerProvider, filter: SinkFilter) -> BoxedLayer {
     let tracer = provider.tracer("observability");
     tracing_opentelemetry::layer()
         .with_tracer(tracer)
-        .with_filter(filter.and(ExporterThreadFilter))
+        .with_filter(filter.and(ExporterThreadFilter).and(PanicEventFilter))
         .boxed()
 }
 

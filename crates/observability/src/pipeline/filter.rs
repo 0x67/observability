@@ -57,6 +57,25 @@ impl<S> layer::Filter<S> for ExporterThreadFilter {
     }
 }
 
+/// Drops events with target `panic` and passes everything else, the root `panic` span and
+/// `tracing::enabled!` hints included. On the trace layer the panic hook's event would carry
+/// the hook's own `code.*` location in place of the panic's; the `exception` span event
+/// carries the panic there instead.
+#[cfg(feature = "otel")]
+pub(super) struct PanicEventFilter;
+
+#[cfg(feature = "otel")]
+impl<S> layer::Filter<S> for PanicEventFilter {
+    fn enabled(&self, metadata: &Metadata<'_>, _: &layer::Context<'_, S>) -> bool {
+        !(metadata.is_event() && metadata.target() == "panic")
+    }
+
+    // see ExporterThreadFilter::max_level_hint
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        Some(LevelFilter::TRACE)
+    }
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use std::sync::{Mutex, MutexGuard, PoisonError};
