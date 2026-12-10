@@ -463,6 +463,16 @@ A gRPC span export with zstd reaches the collector with `grpc-encoding: zstd` in
 
 With `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` set and `compression` left `None`, an HTTP span export arrives with `content-encoding: gzip`.
 
+## OTLP metrics temporality
+
+The OTLP metric exporter leaves temporality to `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`. The test runs in its own binary with the HTTP collector from `tests/support/`.
+
+### Env preference exports delta sums
+
+With `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`, a counter incremented by 5 before the guard drops reaches the collector as a delta sum, decoded with `prost`.
+
+Its one point is 5: the first delta point holds everything counted before the first export.
+
 ## OTLP config debug output
 
 `OtlpConfig` holds header values that are usually credentials, so its hand-written `Debug` must never print them.

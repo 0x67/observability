@@ -168,31 +168,21 @@ impl OtlpConfig {
         }
     }
 
-    /// Metric exporter for `protocol`, with its I/O on `runtime`. Cumulative temporality
-    /// (SDK default).
+    /// Metric exporter for `protocol`, with its I/O on `runtime`. It doesn't set a temporality, so
+    /// opentelemetry-otlp reads `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` and falls
+    /// back to cumulative.
     #[cfg(feature = "metrics-otel")]
     pub(crate) fn metric_exporter(
         &self,
         runtime: &ExportRuntime,
     ) -> Result<opentelemetry_otlp::MetricExporter, OtlpError> {
         use opentelemetry_otlp::MetricExporter;
-        use opentelemetry_sdk::metrics::Temporality;
         match self.protocol {
-            OtlpProtocol::Grpc => self.grpc(
-                MetricExporter::builder()
-                    .with_tonic()
-                    .with_temporality(Temporality::default()),
-                runtime,
-                |b| b.build(),
-            ),
+            OtlpProtocol::Grpc => self.grpc(MetricExporter::builder().with_tonic(), runtime, |b| {
+                b.build()
+            }),
             OtlpProtocol::HttpProtobuf => self
-                .http(
-                    MetricExporter::builder()
-                        .with_http()
-                        .with_temporality(Temporality::default()),
-                    runtime,
-                    METRICS_PATH,
-                )?
+                .http(MetricExporter::builder().with_http(), runtime, METRICS_PATH)?
                 .build()
                 .map_err(OtlpError::build),
         }
