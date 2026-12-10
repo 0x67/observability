@@ -34,7 +34,8 @@ pub use metrics::{RuntimeMetricsGuard, observe_runtime};
 pub use observability_core;
 pub use observability_core::{metrics_enabled, set_metrics_enabled};
 pub use otlp::{
-    ClientCert, OtlpCompression, OtlpConfig, OtlpProtocol, OtlpTemporality, OtlpTls, TlsRoots,
+    ClientCert, OtlpCompression, OtlpConfig, OtlpEnvHeaders, OtlpProtocol, OtlpTemporality,
+    OtlpTls, TlsRoots,
 };
 pub use pipeline::{Dropped, LevelHandle, PipelineGuard, init_pipeline};
 

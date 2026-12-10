@@ -10,6 +10,7 @@
 //! every signal provider, so one `OtlpConfig` drives identical resource attributes across
 //! span, metric, and log.
 
+mod env_headers;
 #[cfg(feature = "otel")]
 mod http_client;
 #[cfg(feature = "otel")]
@@ -33,7 +34,10 @@ use self::http_client::RuntimeHttpClient;
 pub(crate) use self::runtime::{EXPORT_THREAD_NAME, ExportRuntime};
 #[cfg(feature = "tls")]
 use self::tls::TlsMaterial;
-pub use self::tls::{ClientCert, OtlpTls, TlsRoots};
+pub use self::{
+    env_headers::OtlpEnvHeaders,
+    tls::{ClientCert, OtlpTls, TlsRoots},
+};
 #[cfg(feature = "otel")]
 use crate::error::OtlpError;
 use crate::redact::REDACTED;
@@ -67,6 +71,9 @@ pub struct OtlpConfig {
     /// Codec for every export. `None` leaves the choice to the
     /// `OTEL_EXPORTER_OTLP_*COMPRESSION` env vars.
     pub compression: Option<OtlpCompression>,
+    /// What to do with headers from `OTEL_EXPORTER_OTLP_HEADERS` or a signal's
+    /// `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS`, which opentelemetry-otlp adds to every export.
+    pub env_headers: OtlpEnvHeaders,
 }
 
 impl Default for OtlpConfig {
@@ -80,6 +87,7 @@ impl Default for OtlpConfig {
             tls: OtlpTls::default(),
             detect_instance: true,
             compression: None,
+            env_headers: OtlpEnvHeaders::Merge,
         }
     }
 }
@@ -102,6 +110,7 @@ impl fmt::Debug for OtlpConfig {
             .field("tls", &self.tls)
             .field("detect_instance", &self.detect_instance)
             .field("compression", &self.compression)
+            .field("env_headers", &self.env_headers)
             .finish()
     }
 }
@@ -184,6 +193,7 @@ impl OtlpConfig {
         runtime: &ExportRuntime,
     ) -> Result<opentelemetry_otlp::SpanExporter, OtlpError> {
         use opentelemetry_otlp::SpanExporter;
+        self.reject_env_headers(opentelemetry_otlp::OTEL_EXPORTER_OTLP_TRACES_HEADERS)?;
         match self.protocol {
             OtlpProtocol::Grpc => {
                 self.grpc(SpanExporter::builder().with_tonic(), runtime, |b| b.build())
@@ -205,6 +215,7 @@ impl OtlpConfig {
         temporality: Option<OtlpTemporality>,
     ) -> Result<opentelemetry_otlp::MetricExporter, OtlpError> {
         use opentelemetry_otlp::MetricExporter;
+        self.reject_env_headers(opentelemetry_otlp::OTEL_EXPORTER_OTLP_METRICS_HEADERS)?;
         let builder = match temporality {
             Some(temporality) => MetricExporter::builder().with_temporality(temporality.to_otlp()),
             None => MetricExporter::builder(),
@@ -225,6 +236,7 @@ impl OtlpConfig {
         runtime: &ExportRuntime,
     ) -> Result<opentelemetry_otlp::LogExporter, OtlpError> {
         use opentelemetry_otlp::LogExporter;
+        self.reject_env_headers(opentelemetry_otlp::OTEL_EXPORTER_OTLP_LOGS_HEADERS)?;
         match self.protocol {
             OtlpProtocol::Grpc => {
                 self.grpc(LogExporter::builder().with_tonic(), runtime, |b| b.build())

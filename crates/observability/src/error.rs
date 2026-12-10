@@ -143,6 +143,8 @@ pub enum OtlpError {
     // the value is left out on purpose: header values are usually credentials
     #[error("header {name:?} is not a valid header name and value")]
     InvalidHeader { name: String },
+    #[error("{var} adds headers to OTLP exports, and OtlpConfig::env_headers is reject")]
+    EnvHeaders { var: &'static str },
     #[error("exporter build failed")]
     Build(#[source] Box<dyn std::error::Error + Send + Sync + 'static>),
 }

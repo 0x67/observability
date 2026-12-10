@@ -235,6 +235,7 @@ fn install_otlp(
         .build();
     let recorder = otel_recorder::OtelRecorder::new(provider.meter("observability"), cfg);
     ::metrics::set_global_recorder(recorder).map_err(|e| MetricsError::Install(Box::new(e)))?;
+    otlp.warn_env_headers(opentelemetry_otlp::OTEL_EXPORTER_OTLP_METRICS_HEADERS);
     Ok(MetricsGuard::new(Some(OtlpMeter {
         provider,
         _runtime: runtime,

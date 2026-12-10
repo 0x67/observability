@@ -71,6 +71,12 @@ pub fn init_pipeline(cfg: PipelineConfig) -> Result<PipelineGuard, PipelineError
         .try_init()
         .map_err(|_| PipelineError::AlreadyInit)?;
 
+    // logged only now, because no subscriber existed while the exporters were built
+    #[cfg(feature = "otel")]
+    if let (Some(otel), Some(otlp)) = (&guard.otel, &cfg.otlp) {
+        otel.warn_env_headers(otlp);
+    }
+
     // other OTel-aware libraries read the global propagator; a failed init leaves it alone
     #[cfg(feature = "otel")]
     if cfg.tracing.is_some() {
